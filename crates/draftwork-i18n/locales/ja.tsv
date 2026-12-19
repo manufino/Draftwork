@@ -1255,7 +1255,6 @@ str	{} (simplified)	{} (簡略化)
 str	multileaders	マルチ引出線
 str	tables	表
 str	dynamic blocks	ダイナミック ブロック
-str	jogged radius dimensions	折り曲げ半径寸法
 str	The drawing has objects that Draftwork does not keep, or that are saved in a simpler form:	図面には、Draftwork が保持しない、または簡略化して保存するオブジェクトがあります:
 str	Saving over the file loses them. Save with another name to keep the original.	ファイルに上書き保存すると失われます。元のファイルを残すには別名で保存してください。
 str	Not saved, or simplified: {}	保存されない、または簡略化: {}
@@ -1603,3 +1602,7 @@ str	No leader	引出線なし
 str	Specify first point for arc length dimension	弧長寸法の 1 点目を指定
 str	Specify second point for arc length dimension	弧長寸法の 2 点目を指定
 str	Arc Length	弧長
+str	Jogged radius dimension	折り曲げ半径寸法
+str	Specify center location override	優先する中心の位置を指定
+str	Specify jog location	折り曲げの位置を指定
+str	Jogged	折り曲げ

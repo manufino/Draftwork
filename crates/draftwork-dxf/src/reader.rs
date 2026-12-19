@@ -767,10 +767,6 @@ fn read_entity_list(pairs: &[Pair], report: &mut ImportReport, in_block: bool) -
                 }
                 kind
             }
-            "LARGE_RADIAL_DIMENSION" => {
-                report.add_converted("jogged radius dimensions", 1);
-                rec.s(2).map(|b| EntityKind::Insert(Insert::new(&b, Point2::ZERO)))
-            }
             "ATTDEF" => Some(read_attdef(rec)),
             "LWPOLYLINE" => Some(read_lwpolyline(rec, rec.s(5).and_then(|h| report.vertices.remove(h.trim())))),
             "IMAGE" => read_image(rec, report),
@@ -1048,7 +1044,7 @@ fn read_entity(rec: &Rec) -> Option<EntityKind> {
                 text_props: None,
             })
         }
-        "ARC_DIMENSION" => read_dimension(rec),
+        "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION" => read_dimension(rec),
         "MULTILEADER" | "MLEADER" => return None,
         "WIPEOUT" => return read_wipeout(rec),
         "ACAD_TABLE" => {
@@ -1350,7 +1346,14 @@ fn read_dimension(rec: &Rec) -> EntityKind {
         Rec { kind: rec.kind.clone(), pairs: &rec.pairs[at..] }
     });
     let dim_type = if arc.is_some() { DimensionType::ArcLength } else { dim_type };
+    // Jogged radius: its own codes after the common ones too.
+    let jog = (rec.kind == "LARGE_RADIAL_DIMENSION").then(|| {
+        let at = rec.pairs.iter().rposition(|p| p.is(100, "AcDbRadialDimensionLarge")).unwrap_or(0);
+        Rec { kind: rec.kind.clone(), pairs: &rec.pairs[at..] }
+    });
+    let dim_type = if jog.is_some() { DimensionType::JoggedRadius } else { dim_type };
     let (p2, p3) = match (dim_type, &arc) {
+        (DimensionType::JoggedRadius, _) => jog.as_ref().map(|j| (j.pt0(15), j.pt0(13))).unwrap_or_default(),
         (DimensionType::Radius | DimensionType::Diameter, _) => (rec.pt0(15), rec.pt0(15)),
         // The ends at the angles measured, counter-clockwise.
         (_, Some(a)) => {
@@ -1368,7 +1371,7 @@ fn read_dimension(rec: &Rec) -> EntityKind {
         text_mid_point: rec.pt0(11),
         def_point2: p2,
         def_point3: p3,
-        def_point4: rec.pt0(15),
+        def_point4: jog.as_ref().map(|j| j.pt0(14)).unwrap_or_else(|| rec.pt0(15)),
         def_point5: rec.pt0(16),
         assoc: vec![],
         ordinate_x: rec.i(70).unwrap_or(0) & 64 != 0,

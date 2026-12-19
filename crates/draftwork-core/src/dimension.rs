@@ -440,6 +440,23 @@ pub enum DimGeom {
     /// Length of the arc of `center` and `radius` from `a1` counter-clockwise to `a2`;
     /// the dimension arc passes through `arc_point`.
     ArcLength { center: Point2, radius: f64, a1: f64, a2: f64, arc_point: Point2, partial: bool, leader: bool },
+    /// Radius of a large arc measured at `chord`, drawn from `shown` (a center nearer
+    /// than the true one) with a jog at `jog`; the text is at `text_point`.
+    JoggedRadius { center: Point2, chord: Point2, shown: Point2, jog: Point2, text_point: Point2 },
+}
+
+/// The jog of a jogged radius: its two ends, from the line of the shown center to the
+/// line of the true one, crossing at 45° the middle of the two lines (where `jog` is
+/// taken to).
+pub fn jog_ends(center: Point2, chord: Point2, shown: Point2, jog: Point2) -> (Point2, Point2) {
+    let d = (chord - center).normalize();
+    let d = if d.length() == 0.0 { Vec2::X } else { d };
+    let n = d.perp();
+    let mid = (shown - Point2::ZERO).dot(n) / 2.0 + (center - Point2::ZERO).dot(n) / 2.0;
+    let j = jog + n * (mid - (jog - Point2::ZERO).dot(n));
+    let u = Vec2::from_angle(d.angle() + PI / 4.0);
+    let t = (center - j).dot(n) / u.dot(n);
+    (j - u * t, j + u * t)
 }
 
 /// What a dimension may change of its usual look.
@@ -785,6 +802,19 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
             b.out.push(Entity::new(Arc { center: at, radius: r, start_angle: a, end_angle: normalize_angle(a + PI) }).with_color(st.text_color));
             (value, txt, tp)
         }
+        DimGeom::JoggedRadius { center, chord, shown, jog, text_point } => {
+            let radius = center.distance(chord);
+            let (a, b2) = jog_ends(center, chord, shown, jog);
+            b.line(shown, a);
+            b.line(a, b2);
+            b.line(b2, chord);
+            let dir = if chord.distance(b2) > 1e-9 { chord - b2 } else { chord - center };
+            b.arrow(chord, dir);
+            let txt = text_override.map(str::to_string).unwrap_or_else(|| format!("R{}", st.format(radius)));
+            b.measure = text_override.is_none().then_some(radius);
+            b.text(text_point, (chord - center).angle(), &txt, false);
+            (radius, txt, text_point)
+        }
         DimGeom::Ordinate { origin, feature, end, x } => {
             let d = feature - origin;
             let value = if x { d.x.abs() } else { d.y.abs() };
@@ -822,6 +852,11 @@ fn vertex_of(g: &DimGeom) -> Point2 {
     match *g {
         DimGeom::Angular { vertex, .. } => vertex,
         DimGeom::ArcLength { center, .. } => center,
+        // The jog where it is drawn.
+        DimGeom::JoggedRadius { center, chord, shown, jog, .. } => {
+            let (a, b) = jog_ends(center, chord, shown, jog);
+            a.midpoint(b)
+        }
         _ => Point2::ZERO,
     }
 }
@@ -850,6 +885,13 @@ pub fn geom_of(d: &Dimension) -> Option<DimGeom> {
         }
         DimensionType::Angular => return angular_between([d.def_point2, d.def_point3], [d.def_point4, d.definition_point], d.def_point5),
         DimensionType::Ordinate => DimGeom::Ordinate { origin: d.definition_point, feature: d.def_point2, end: d.def_point3, x: d.ordinate_x },
+        DimensionType::JoggedRadius => DimGeom::JoggedRadius {
+            center: d.definition_point,
+            chord: d.def_point2,
+            shown: d.def_point3,
+            jog: d.def_point4,
+            text_point: d.text_mid_point,
+        },
         DimensionType::ArcLength => {
             let c = d.def_point4;
             DimGeom::ArcLength {
@@ -907,7 +949,7 @@ impl Document {
         let g = geom_of(d)?;
         let st = self.effective_dim_style(d);
         // The definition of radii and diameters has the place of their text already.
-        let placed = d.text_moved && !matches!(d.dim_type, DimensionType::Radius | DimensionType::Diameter);
+        let placed = d.text_moved && !matches!(d.dim_type, DimensionType::Radius | DimensionType::Diameter | DimensionType::JoggedRadius);
         let look = DimLook { oblique: d.oblique, text_at: placed.then_some(d.text_mid_point), text_rotation: d.text_rotation };
         let built = build_look(&st, &g, None, &look);
         Some(if !d.text.is_empty() && d.text != "<>" {
@@ -1065,6 +1107,7 @@ impl Document {
             DimGeom::ArcLength { center, radius, a1, a2, arc_point, .. } => {
                 (DimensionType::ArcLength, arc_point, center.polar(a1, radius), center.polar(a2, radius), 0.0)
             }
+            DimGeom::JoggedRadius { center, chord, shown, .. } => (DimensionType::JoggedRadius, center, chord, shown, 0.0),
         };
         let dim = Dimension {
             dim_type,
@@ -1080,7 +1123,7 @@ impl Document {
             oblique: 0.0,
             assoc: vec![],
             // Placed by the user: AutoCAD must not move it when it draws it again.
-            text_moved: matches!(geom, DimGeom::Radius { .. } | DimGeom::Diameter { .. }),
+            text_moved: matches!(geom, DimGeom::Radius { .. } | DimGeom::Diameter { .. } | DimGeom::JoggedRadius { .. }),
             text_rotation: 0.0,
             text: String::new(),
             measurement: built.measurement,

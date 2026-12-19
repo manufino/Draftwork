@@ -1255,7 +1255,6 @@ str	{} (simplified)	{} (vereinfacht)
 str	multileaders	Multi-Führungslinien
 str	tables	Tabellen
 str	dynamic blocks	dynamische Blöcke
-str	jogged radius dimensions	verkürzte Radiusbemaßungen
 str	The drawing has objects that Draftwork does not keep, or that are saved in a simpler form:	Die Zeichnung enthält Objekte, die Draftwork nicht beibehält oder vereinfacht speichert:
 str	Saving over the file loses them. Save with another name to keep the original.	Beim Überschreiben der Datei gehen sie verloren. Speichern Sie unter einem anderen Namen, um das Original zu behalten.
 str	Not saved, or simplified: {}	Nicht gespeichert oder vereinfacht: {}
@@ -1603,3 +1602,7 @@ str	No leader	Keine Führung
 str	Specify first point for arc length dimension	Ersten Punkt der Bogenlängenbemaßung angeben
 str	Specify second point for arc length dimension	Zweiten Punkt der Bogenlängenbemaßung angeben
 str	Arc Length	Bogenlänge
+str	Jogged radius dimension	Verkürzte Radiusbemaßung
+str	Specify center location override	Position des Ersatzmittelpunkts angeben
+str	Specify jog location	Position der Verkürzung angeben
+str	Jogged	Verkürzt

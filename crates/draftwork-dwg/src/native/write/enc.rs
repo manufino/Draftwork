@@ -509,7 +509,7 @@ pub fn entity(r: &Rec, ctx: &Ctx, attribs: &Attribs) -> Option<Vec<u8>> {
         "POLYLINE" => 15,
         "VERTEX" => 10,
         "HATCH" => 78,
-        "WIPEOUT" | "IMAGE" | "ARC_DIMENSION" => *ctx.classes.get(r.kind.as_str())?,
+        "WIPEOUT" | "IMAGE" | "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION" => *ctx.classes.get(r.kind.as_str())?,
         "TOLERANCE" => 46,
         "MULTILEADER" => *ctx.classes.get("MULTILEADER")?,
         "MLINE" => 47,
@@ -731,6 +731,7 @@ pub fn entity(r: &Rec, ctx: &Ctx, attribs: &Attribs) -> Option<Vec<u8>> {
         "HATCH" => hatch(&mut o, r),
         "DIMENSION" => dimension(&mut o, r, typ, ctx),
         "ARC_DIMENSION" => dimension(&mut o, r, 0, ctx),
+        "LARGE_RADIAL_DIMENSION" => dimension(&mut o, r, 1, ctx),
         "LEADER" => leader(&mut o, r, ctx),
         "VIEWPORT" => viewport(&mut o, r),
         // Image entities: their image definition and its reactor after the common
@@ -1076,7 +1077,7 @@ fn hatch(o: &mut Obj, r: &Rec) {
 fn dimension(o: &mut Obj, r: &Rec, typ: u16, ctx: &Ctx) {
     // An arc length dimension uses some codes again after the common ones.
     let all = r;
-    let cut = r.pairs.iter().position(|(c, v)| *c == 100 && v == "AcDbArcDimension").unwrap_or(r.pairs.len());
+    let cut = r.pairs.iter().position(|(c, v)| *c == 100 && (v == "AcDbArcDimension" || v == "AcDbRadialDimensionLarge")).unwrap_or(r.pairs.len());
     let head = Rec { kind: r.kind.clone(), pairs: r.pairs[..cut].to_vec() };
     let r = &head;
     let flags70 = r.i(70, 0);
@@ -1159,6 +1160,15 @@ fn dimension(o: &mut Obj, r: &Rec, typ: u16, ctx: &Ctx) {
             o.d.b(a.i(71, 0) != 0);
             o.d.bd3(a.pt(16));
             o.d.bd3(a.pt(17));
+        }
+        // Jogged radius: center, chord point, leader length, shown center, jog.
+        1 => {
+            o.d.bd3(r.pt(10));
+            let a = all.after("AcDbRadialDimensionLarge");
+            o.d.bd3(a.pt(15));
+            o.d.bd(a.f(40, 0.0));
+            o.d.bd3(a.pt(13));
+            o.d.bd3(a.pt(14));
         }
         _ => {
             o.d.bd3(r.pt(15));

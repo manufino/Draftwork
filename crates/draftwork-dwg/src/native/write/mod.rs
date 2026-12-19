@@ -41,8 +41,8 @@ fn not(s: &[u8; 16]) -> [u8; 16] {
 }
 
 /// Entity types with an encoder (see [`enc::entity`]).
-const ENTITY_KINDS: [&str; 29] = [
-    "TEXT", "ATTRIB", "ATTDEF", "INSERT", "ARC", "CIRCLE", "LINE", "DIMENSION", "ARC_DIMENSION", "POINT", "SOLID", "VIEWPORT",
+const ENTITY_KINDS: [&str; 30] = [
+    "TEXT", "ATTRIB", "ATTDEF", "INSERT", "ARC", "CIRCLE", "LINE", "DIMENSION", "ARC_DIMENSION", "LARGE_RADIAL_DIMENSION", "POINT", "SOLID", "VIEWPORT",
     "ELLIPSE", "SPLINE", "RAY", "XLINE", "MTEXT", "LEADER", "LWPOLYLINE", "HATCH", "WIPEOUT", "IMAGE", "MLINE", "TOLERANCE",
     "SEQEND", "BLOCK", "MULTILEADER", "POLYLINE", "VERTEX",
 ];
@@ -785,7 +785,7 @@ fn classes_data_r2004(classes: &[Rec], ver: Ver) -> Vec<u8> {
             "ACDBDICTIONARYWDFLT" => (0, 22, 42),
             "WIPEOUT" => (0x87F, 33, 197),
             "IMAGE" => (0x87F, 20, 0),
-            "ARC_DIMENSION" => (1025, 25, 20),
+            "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION" => (1025, 25, 20),
             "IMAGEDEF" => (0, 20, 0),
             "IMAGEDEF_REACTOR" => (1, 20, 0),
             "LAYOUT" => (0, 20, 0),

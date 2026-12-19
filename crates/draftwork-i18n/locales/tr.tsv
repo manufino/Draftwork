@@ -1255,7 +1255,6 @@ str	{} (simplified)	{} (basitleştirildi)
 str	multileaders	çoklu kılavuzlar
 str	tables	tablolar
 str	dynamic blocks	dinamik bloklar
-str	jogged radius dimensions	kırık yarıçap ölçüleri
 str	The drawing has objects that Draftwork does not keep, or that are saved in a simpler form:	Çizimde Draftwork'ün korumadığı veya daha basit biçimde kaydettiği nesneler var:
 str	Saving over the file loses them. Save with another name to keep the original.	Dosyanın üzerine kaydetmek bunları kaybettirir. Özgün dosyayı korumak için başka bir adla kaydedin.
 str	Not saved, or simplified: {}	Kaydedilmedi veya basitleştirildi: {}
@@ -1603,3 +1602,7 @@ str	No leader	Kılavuz yok
 str	Specify first point for arc length dimension	Yay uzunluğu ölçüsünün ilk noktasını belirtin
 str	Specify second point for arc length dimension	Yay uzunluğu ölçüsünün ikinci noktasını belirtin
 str	Arc Length	Yay uzunluğu
+str	Jogged radius dimension	Kırık yarıçap ölçüsü
+str	Specify center location override	Yerine geçen merkezin konumunu belirtin
+str	Specify jog location	Kırığın konumunu belirtin
+str	Jogged	Kırık

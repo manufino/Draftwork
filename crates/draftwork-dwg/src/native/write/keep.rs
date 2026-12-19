@@ -378,7 +378,8 @@ impl<'a> Keep<'a> {
             ("INSERT", _) if class == "ACAD_TABLE" => o.place.is_some(),
             ("MULTILEADER", _) => class == "MULTILEADER",
             ("ARC_DIMENSION", _) => class == "ARC_DIMENSION",
-            ("INSERT", _) => matches!(class, "LARGE_RADIAL_DIMENSION" | "MULTILEADER"),
+            ("LARGE_RADIAL_DIMENSION", _) => class == "LARGE_RADIAL_DIMENSION",
+            ("INSERT", _) => class == "MULTILEADER",
             _ => false,
         };
         if !same {

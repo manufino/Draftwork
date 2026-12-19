@@ -1255,7 +1255,6 @@ str	{} (simplified)	{} (simplifié)
 str	multileaders	lignes de repère multiples
 str	tables	tableaux
 str	dynamic blocks	blocs dynamiques
-str	jogged radius dimensions	cotes de rayon raccourcies
 str	The drawing has objects that Draftwork does not keep, or that are saved in a simpler form:	Le dessin contient des objets que Draftwork ne conserve pas ou qu'il enregistre sous une forme simplifiée :
 str	Saving over the file loses them. Save with another name to keep the original.	Enregistrer par-dessus le fichier les fait perdre. Enregistrez sous un autre nom pour conserver l'original.
 str	Not saved, or simplified: {}	Non enregistré ou simplifié : {}
@@ -1603,3 +1602,7 @@ str	No leader	Sans repère
 str	Specify first point for arc length dimension	Spécifiez le premier point de la cote de longueur d'arc
 str	Specify second point for arc length dimension	Spécifiez le second point de la cote de longueur d'arc
 str	Arc Length	Longueur d'arc
+str	Jogged radius dimension	Cote de rayon raccourcie
+str	Specify center location override	Spécifiez l'emplacement du centre de remplacement
+str	Specify jog location	Spécifiez l'emplacement du raccourci
+str	Jogged	Raccourcie

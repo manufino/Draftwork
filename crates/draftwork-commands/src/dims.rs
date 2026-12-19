@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Apache-2.0-with-Commons-Clause
 // Copyright 2026 Manuel Finessi. See LICENSE.
-//! Dimension commands: linear, aligned, radius, diameter, angular, arc length,
-//! continue, baseline.
+//! Dimension commands: linear, aligned, radius, diameter, jogged radius, angular,
+//! arc length, continue, baseline.
 
 use crate::engine::{Command, Ctx};
 use crate::prompt::{Input, Prompt, Step};
@@ -173,6 +173,75 @@ impl Command for DimRadiusCmd {
                 if let Some(g) = self.geom(p) {
                     let id = ctx.doc.create_dimension(g);
                     ctx.print(fmt_measure(ctx.doc, id));
+                }
+                Step::Done
+            }
+            _ => Step::Done,
+        }
+    }
+
+    fn preview(&self, doc: &Document, cursor: Point2) -> Vec<Entity> {
+        self.geom(cursor).map(|g| preview_of(doc, &g)).unwrap_or_default()
+    }
+}
+
+// ------------------------------------------------------------------ DIMJOGGED
+
+/// DIMJOGGED: the radius of a large arc or circle, drawn from a center chosen nearer,
+/// with a jog (AutoCAD LARGE_RADIAL_DIMENSION).
+#[derive(Default)]
+pub struct DimJoggedCmd {
+    circle: Option<(Point2, f64)>,
+    shown: Option<Point2>,
+    text: Option<Point2>,
+}
+
+impl DimJoggedCmd {
+    fn geom(&self, p: Point2) -> Option<DimGeom> {
+        let (center, radius) = self.circle?;
+        let shown = self.shown?;
+        let text_point = self.text.unwrap_or(p);
+        let dir = (text_point - center).normalize();
+        let chord = center + if dir.length() > 0.0 { dir } else { Vec2::X } * radius;
+        // Until it is placed, the jog halfway.
+        let jog = if self.text.is_some() { p } else { shown.midpoint(chord) };
+        Some(DimGeom::JoggedRadius { center, chord, shown, jog, text_point })
+    }
+}
+
+impl Command for DimJoggedCmd {
+    fn start(&mut self, _ctx: &mut Ctx) -> Step {
+        Step::Prompt(Prompt::entity("Select an arc or a circle"))
+    }
+
+    fn input(&mut self, ctx: &mut Ctx, input: Input) -> Step {
+        match input {
+            Input::Entity(id, _) => {
+                self.circle = match ctx.doc.entity(id).map(|e| e.kind.clone()) {
+                    Some(EntityKind::Circle(c)) => Some((c.center, c.radius)),
+                    Some(EntityKind::Arc(a)) => Some((a.center, a.radius)),
+                    _ => None,
+                };
+                if self.circle.is_none() {
+                    ctx.print("The selected object is not an arc or a circle.");
+                    return Step::Prompt(Prompt::entity("Select an arc or a circle"));
+                }
+                Step::Prompt(Prompt::point("Specify center location override"))
+            }
+            Input::Point(p) if self.shown.is_none() => {
+                self.shown = Some(p);
+                if let Some((_, r)) = self.circle {
+                    ctx.print(draftwork_i18n::tf!("Dimension text = {}", ctx.doc.current_dim_style().format(r)));
+                }
+                Step::Prompt(Prompt::point("Specify dimension line location").with_base(p))
+            }
+            Input::Point(p) if self.text.is_none() => {
+                self.text = Some(p);
+                Step::Prompt(Prompt::point("Specify jog location"))
+            }
+            Input::Point(p) => {
+                if let Some(g) = self.geom(p) {
+                    ctx.doc.create_dimension(g);
                 }
                 Step::Done
             }
@@ -490,6 +559,47 @@ mod tests {
             })
             .collect();
         assert_eq!(dims, vec![100.0, 50.0, 100.0]);
+    }
+
+    /// DIMJOGGED: the radius of a circle from a shown center, with the jog halfway
+    /// between the two lines.
+    #[test]
+    fn jogged_radius_dimension() {
+        use draftwork_core::entity::Circle;
+        use draftwork_core::{DimensionType, Entity};
+        let mut e = Engine::new(default_registry());
+        let mut d = Document::new();
+        let mut s = vec![];
+        d.add(Entity::new(Circle { center: Point2::ZERO, radius: 50.0 }));
+        for t in ["DJO", "50,0", "80,-20", "60,20", "70,0"] {
+            e.text(t, Point2::ZERO, &mut d, &mut s, 0.1);
+        }
+        let dims: Vec<_> = d
+            .entities()
+            .filter_map(|x| match &x.kind {
+                EntityKind::Dimension(dm) if dm.dim_type == DimensionType::JoggedRadius => Some(dm.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(dims.len(), 1);
+        let dm = &dims[0];
+        let near = |a: Point2, b: Point2| a.distance(b) < 1e-3;
+        assert!((dm.measurement - 50.0).abs() < 1e-9);
+        // As AutoCAD makes it from the same points.
+        assert!(near(dm.def_point2, Point2::new(47.43416, 15.81139)) && near(dm.def_point3, Point2::new(80.0, -20.0)), "{dm:?}");
+        assert!(near(dm.def_point4, Point2::new(70.0, 0.0)) && near(dm.text_mid_point, Point2::new(60.0, 20.0)), "{dm:?}");
+        // The jog of the drawing, as AutoCAD draws it.
+        let lines: Vec<_> = d
+            .block(&dm.block)
+            .unwrap()
+            .entities
+            .iter()
+            .filter_map(|x| match &x.kind {
+                EntityKind::Line(l) => Some(l.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(lines.iter().any(|l| near(l.start, Point2::new(56.0, -28.0)) && near(l.end, Point2::new(84.0, 28.0))));
     }
 
     /// DIMARC: a whole arc, a part of it with a leader, the arc segment of a polyline.

@@ -1255,7 +1255,6 @@ str	{} (simplified)	{} (uproszczone)
 str	multileaders	multiodnośniki
 str	tables	tabele
 str	dynamic blocks	bloki dynamiczne
-str	jogged radius dimensions	łamane wymiary promienia
 str	The drawing has objects that Draftwork does not keep, or that are saved in a simpler form:	Rysunek zawiera obiekty, których Draftwork nie zachowuje lub które zapisuje w prostszej postaci:
 str	Saving over the file loses them. Save with another name to keep the original.	Zapisanie na pliku spowoduje ich utratę. Zapisz pod inną nazwą, aby zachować oryginał.
 str	Not saved, or simplified: {}	Niezapisane lub uproszczone: {}
@@ -1603,3 +1602,7 @@ str	No leader	Bez odnośnika
 str	Specify first point for arc length dimension	Określ pierwszy punkt wymiaru długości łuku
 str	Specify second point for arc length dimension	Określ drugi punkt wymiaru długości łuku
 str	Arc Length	Długość łuku
+str	Jogged radius dimension	Łamany wymiar promienia
+str	Specify center location override	Określ położenie zastępczego środka
+str	Specify jog location	Określ położenie załamania
+str	Jogged	Łamany

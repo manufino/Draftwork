@@ -448,16 +448,18 @@ fn write(doc: &Document, mut w: W) -> W {
     w.pair(90, 127);
     w.pair(280, 0);
     w.pair(281, 1);
-    // Arc length dimensions (as written by AutoCAD).
-    let arc_length = |e: &Entity| matches!(&e.kind, EntityKind::Dimension(d) if d.dim_type == DimensionType::ArcLength);
-    if doc.entities().chain(doc.blocks().flat_map(|b| b.entities.iter())).any(arc_length) {
-        w.pair(0, "CLASS");
-        w.pair(1, "ARC_DIMENSION");
-        w.pair(2, "AcDbArcDimension");
-        w.pair(3, "ObjectDBX Classes");
-        w.pair(90, 1025);
-        w.pair(280, 0);
-        w.pair(281, 1);
+    // Arc length and jogged radius dimensions (as written by AutoCAD).
+    for (t, name, cpp) in [(DimensionType::ArcLength, "ARC_DIMENSION", "AcDbArcDimension"), (DimensionType::JoggedRadius, "LARGE_RADIAL_DIMENSION", "AcDbRadialDimensionLarge")] {
+        let of = |e: &Entity| matches!(&e.kind, EntityKind::Dimension(d) if d.dim_type == t);
+        if doc.entities().chain(doc.blocks().flat_map(|b| b.entities.iter())).any(of) {
+            w.pair(0, "CLASS");
+            w.pair(1, name);
+            w.pair(2, cpp);
+            w.pair(3, "ObjectDBX Classes");
+            w.pair(90, 1025);
+            w.pair(280, 0);
+            w.pair(281, 1);
+        }
     }
     // Raster images (as written by AutoCAD).
     for (name, cpp, flags, entity) in [("IMAGE", "AcDbRasterImage", 127, 1), ("IMAGEDEF", "AcDbRasterImageDef", 0, 0), ("IMAGEDEF_REACTOR", "AcDbRasterImageDefReactor", 1, 0)] {
@@ -1378,8 +1380,12 @@ fn write_entity_at(w: &mut W, e: &Entity, owner: u64) {
         }
         EntityKind::Dimension(d) => {
             let block = d.block.clone();
-            let arc = d.dim_type == DimensionType::ArcLength;
-            entity_head(w, if arc { "ARC_DIMENSION" } else { "DIMENSION" }, e, owner);
+            let kind = match d.dim_type {
+                DimensionType::ArcLength => "ARC_DIMENSION",
+                DimensionType::JoggedRadius => "LARGE_RADIAL_DIMENSION",
+                _ => "DIMENSION",
+            };
+            entity_head(w, kind, e, owner);
             w.pair(100, "AcDbDimension");
             w.s(2, &block);
             w.pt(10, d.definition_point);
@@ -1392,6 +1398,7 @@ fn write_entity_at(w: &mut W, e: &Entity, owner: u64) {
                 DimensionType::Radius => 4,
                 DimensionType::Angular3Point | DimensionType::ArcLength => 5,
                 DimensionType::Ordinate => 6,
+                DimensionType::JoggedRadius => 9,
             };
             let ordinate_x = d.dim_type == DimensionType::Ordinate && d.ordinate_x;
             w.pair(70, t | 32 | if ordinate_x { 64 } else { 0 } | if d.text_moved { 128 } else { 0 });
@@ -1454,6 +1461,14 @@ fn write_entity_at(w: &mut W, e: &Entity, owner: u64) {
                     w.pair(71, d.arc_leader as i32);
                     w.pt(16, d.def_point2);
                     w.pt(17, d.def_point3);
+                }
+                DimensionType::JoggedRadius => {
+                    w.pair(100, "AcDbRadialDimensionLarge");
+                    w.pt(13, d.def_point3);
+                    w.pt(14, d.def_point4);
+                    w.pt(15, d.def_point2);
+                    w.pt(16, Point2::ZERO);
+                    w.f(40, 0.0);
                 }
             }
             // Dimension style overrides, as AutoCAD writes them (ACAD xdata, DSTYLE list).

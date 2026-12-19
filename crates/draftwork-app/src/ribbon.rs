@@ -307,6 +307,7 @@ const DIM_V: &[Variant] = &[
     ("dim_ang", "Angular", &["DIMANGULAR"]),
     ("dim_arc", "Arc Length", &["DIMARC"]),
     ("dim_rad", "Radius", &["DIMRADIUS"]),
+    ("dim_jog", "Jogged", &["DIMJOGGED"]),
     ("dim_dia", "Diameter", &["DIMDIAMETER"]),
     ("dim_cont", "Continue", &["DIMCONTINUE"]),
     ("dim_base", "Baseline", &["DIMBASELINE"]),

@@ -1255,7 +1255,6 @@ str	{} (simplified)	{} (सरलीकृत)
 str	multileaders	मल्टीलीडर
 str	tables	तालिकाएँ
 str	dynamic blocks	डायनामिक ब्लॉक
-str	jogged radius dimensions	जॉग्ड त्रिज्या आयाम
 str	The drawing has objects that Draftwork does not keep, or that are saved in a simpler form:	ड्रॉइंग में ऐसे ऑब्जेक्ट हैं जिन्हें Draftwork नहीं रखता या सरल रूप में सहेजता है:
 str	Saving over the file loses them. Save with another name to keep the original.	फ़ाइल पर ही सहेजने से वे खो जाएँगे। मूल फ़ाइल रखने के लिए दूसरे नाम से सहेजें।
 str	Not saved, or simplified: {}	सहेजा नहीं गया या सरलीकृत: {}
@@ -1603,3 +1602,7 @@ str	No leader	कोई लीडर नहीं
 str	Specify first point for arc length dimension	चाप लंबाई आयाम का पहला बिंदु निर्दिष्ट करें
 str	Specify second point for arc length dimension	चाप लंबाई आयाम का दूसरा बिंदु निर्दिष्ट करें
 str	Arc Length	चाप लंबाई
+str	Jogged radius dimension	जॉग्ड त्रिज्या आयाम
+str	Specify center location override	वैकल्पिक केंद्र का स्थान निर्दिष्ट करें
+str	Specify jog location	जॉग का स्थान निर्दिष्ट करें
+str	Jogged	जॉग्ड

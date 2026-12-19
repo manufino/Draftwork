@@ -224,7 +224,7 @@ pub fn read_document(
         {
             p.kept.extend(report.unsupported.keys().filter(|k| !matches!(k.as_str(), "DIMASSOC" | "GROUP")).cloned());
         }
-        let mut back = vec!["dynamic blocks", "multileaders", "tables", "jogged radius dimensions"];
+        let mut back = vec!["dynamic blocks", "multileaders", "tables"];
         if data.len() < 24 << 20 {
             back.push("3D objects (made flat)");
         }

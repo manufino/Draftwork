@@ -38,6 +38,7 @@ pub fn grip_points(k: &EntityKind) -> Vec<Point2> {
             DimensionType::Angular3Point | DimensionType::ArcLength => vec![d.definition_point],
             DimensionType::Angular => vec![d.def_point5],
             DimensionType::Ordinate => vec![d.def_point2, d.def_point3],
+            DimensionType::JoggedRadius => vec![d.def_point3, d.def_point4, d.text_mid_point],
             _ => vec![d.text_mid_point],
         },
         EntityKind::Leader(l) => l.vertices.clone(),
@@ -143,6 +144,17 @@ pub fn apply_grip(k: &EntityKind, idx: usize, to: Point2) -> Option<EntityKind> 
             (DimensionType::Angular, _) => d.def_point5 = to,
             (DimensionType::Ordinate, 0) => d.def_point2 = to,
             (DimensionType::Ordinate, _) => d.def_point3 = to,
+            (DimensionType::JoggedRadius, 0) => d.def_point3 = to,
+            (DimensionType::JoggedRadius, 1) => d.def_point4 = to,
+            (DimensionType::JoggedRadius, _) => {
+                // The text turns the dimension around the center.
+                let c = d.definition_point;
+                let dir = (to - c).normalize();
+                if dir.length() > 0.0 {
+                    d.def_point2 = c + dir * c.distance(d.def_point2);
+                }
+                d.text_mid_point = to;
+            }
             _ => d.text_mid_point = to,
         },
         EntityKind::Table(t) => t.insert = to,

@@ -1462,15 +1462,8 @@ impl<'a> Decoder<'a> {
             }
             // Arc length dimensions: the common dimension data, then their own.
             "ARC_DIMENSION" => self.dimension(o, obj, 0, c)?,
-            // Jogged radius dimensions: shown through their block, which is the last
-            // handle (the type-specific data is not needed).
-            "LARGE_RADIAL_DIMENSION" => {
-                self.entity_handles(o, obj, c)?;
-                let style = o.href()?;
-                let block = o.href()?;
-                obj.push(3, V::Name(style));
-                obj.push(2, V::Name(block));
-            }
+            // Jogged radius dimensions: the common dimension data, then their own.
+            "LARGE_RADIAL_DIMENSION" => self.dimension(o, obj, 1, c)?,
             _ => {}
         }
         Ok(())
@@ -1640,6 +1633,7 @@ impl<'a> Decoder<'a> {
         let mut arc = None;
         let mut dxf_type: i64 = match typ {
             0 => 5,
+            1 => 9,
             20 => 6,
             21 => 0,
             22 => 1,
@@ -1709,6 +1703,21 @@ impl<'a> Decoder<'a> {
                 a.i(71, o.d.b()? as i64);
                 a.pt(16, o.d.bd3()?);
                 a.pt(17, o.d.bd3()?);
+                arc = Some(a);
+            }
+            // Jogged radius (LARGE_RADIAL_DIMENSION): center, chord point, leader
+            // length, overridden center, jog point.
+            1 => {
+                obj.pt(10, o.d.bd3()?);
+                let mut a = Obj::default();
+                a.s(100, "AcDbRadialDimensionLarge".into());
+                let chord = o.d.bd3()?;
+                let len = o.d.bd()?;
+                a.pt(13, o.d.bd3()?);
+                a.pt(14, o.d.bd3()?);
+                a.pt(15, chord);
+                a.pt(16, [0.0; 3]);
+                a.f(40, len);
                 arc = Some(a);
             }
             _ => {

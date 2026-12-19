@@ -1462,7 +1462,6 @@ str	{} (simplified)	{} (semplificati)
 str	multileaders	multidirettrici
 str	tables	tabelle
 str	dynamic blocks	blocchi dinamici
-str	jogged radius dimensions	quote di raggio con spezzata
 str	The drawing has objects that Draftwork does not keep, or that are saved in a simpler form:	Il disegno ha oggetti che Draftwork non conserva, o che vengono salvati in forma semplificata:
 str	Saving over the file loses them. Save with another name to keep the original.	Salvando sopra il file si perdono. Salvare con un altro nome per conservare l'originale.
 str	Not saved, or simplified: {}	Non salvati, o semplificati: {}
@@ -1832,3 +1831,7 @@ str	No leader	Nessuna direttrice
 str	Specify first point for arc length dimension	Specificare il primo punto della quota lunghezza arco
 str	Specify second point for arc length dimension	Specificare il secondo punto della quota lunghezza arco
 str	Arc Length	Lunghezza arco
+str	Jogged radius dimension	Quota raggio con spezzata
+str	Specify center location override	Specificare la posizione del centro sostitutivo
+str	Specify jog location	Specificare la posizione della spezzata
+str	Jogged	Con spezzata

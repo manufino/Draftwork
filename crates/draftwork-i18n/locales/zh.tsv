@@ -1255,7 +1255,6 @@ str	{} (simplified)	{} (已简化)
 str	multileaders	多重引线
 str	tables	表格
 str	dynamic blocks	动态块
-str	jogged radius dimensions	折弯半径标注
 str	The drawing has objects that Draftwork does not keep, or that are saved in a simpler form:	图形中有 Draftwork 不保留或以简化形式保存的对象:
 str	Saving over the file loses them. Save with another name to keep the original.	覆盖保存文件会丢失它们。请用其他名称保存以保留原文件。
 str	Not saved, or simplified: {}	未保存或已简化: {}
@@ -1603,3 +1602,7 @@ str	No leader	无引线
 str	Specify first point for arc length dimension	指定弧长标注的第一个点
 str	Specify second point for arc length dimension	指定弧长标注的第二个点
 str	Arc Length	弧长
+str	Jogged radius dimension	折弯半径标注
+str	Specify center location override	指定图示中心位置
+str	Specify jog location	指定折弯位置
+str	Jogged	折弯

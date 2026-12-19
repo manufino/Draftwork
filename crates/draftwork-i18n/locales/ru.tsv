@@ -1255,7 +1255,6 @@ str	{} (simplified)	{} (упрощено)
 str	multileaders	мультивыноски
 str	tables	таблицы
 str	dynamic blocks	динамические блоки
-str	jogged radius dimensions	размеры радиуса с изломом
 str	The drawing has objects that Draftwork does not keep, or that are saved in a simpler form:	В чертеже есть объекты, которые Draftwork не сохраняет или сохраняет в упрощённом виде:
 str	Saving over the file loses them. Save with another name to keep the original.	При сохранении поверх файла они будут потеряны. Сохраните под другим именем, чтобы сохранить оригинал.
 str	Not saved, or simplified: {}	Не сохранено или упрощено: {}
@@ -1603,3 +1602,7 @@ str	No leader	Без выноски
 str	Specify first point for arc length dimension	Первая точка размера длины дуги
 str	Specify second point for arc length dimension	Вторая точка размера длины дуги
 str	Arc Length	Длина дуги
+str	Jogged radius dimension	Размер радиуса с изломом
+str	Specify center location override	Положение заменяющего центра
+str	Specify jog location	Положение излома
+str	Jogged	С изломом

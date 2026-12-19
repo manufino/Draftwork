@@ -783,6 +783,10 @@ pub enum DimensionType {
     Ordinate,
     /// Length of an arc (AutoCAD ARC_DIMENSION).
     ArcLength,
+    /// Radius with a jogged line from another center (AutoCAD LARGE_RADIAL_DIMENSION):
+    /// `definition_point` is the center, `def_point2` the point on the arc,
+    /// `def_point3` the center shown, `def_point4` the jog.
+    JoggedRadius,
 }
 
 /// Dimension. The displayed geometry lives in the anonymous block (*D...).

@@ -80,6 +80,7 @@ pub fn default_registry() -> Registry {
         cmd!("DIMDIAMETER", ["DDI", "DIMDIA"], "Diameter dimension of an arc or circle", DimRadiusCmd::diameter()),
         cmd!("DIMANGULAR", ["DAN", "DIMANG"], "Angular dimension", DimAngularCmd::default()),
         cmd!("DIMARC", ["DAR"], "Arc length dimension", DimArcCmd::default()),
+        cmd!("DIMJOGGED", ["DJO", "JOG"], "Jogged radius dimension", DimJoggedCmd::default()),
         cmd!("DIMCONTINUE", ["DCO", "DIMCONT"], "Continued dimension from the previous one", DimContinueCmd::default()),
         cmd!("DIMBASELINE", ["DBA", "DIMBASE"], "Baseline dimensions", DimContinueCmd::baseline()),
         cmd!("MLEADER", ["MLD", "LEADER", "LE", "QLEADER"], "Creates a leader with text", MLeaderCmd::default()),
