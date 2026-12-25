@@ -6,7 +6,8 @@
 use crate::document::Document;
 use crate::entity::{Arc, DimBreak, Dimension, DimensionType, Entity, EntityId, EntityKind};
 use crate::history::Change;
-use draftwork_geom::{BBox, Point2, Vec2, arc_midpoint, bulge_to_arc, normalize_angle};
+use draftwork_geom::{Affine2, BBox, Point2, Vec2, arc_midpoint, bulge_to_arc, normalize_angle};
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 /// What a definition point follows.
@@ -69,6 +70,35 @@ pub struct DimRef {
     pub segment: u32,
     /// Parameter on the curve (the angle of a quadrant).
     pub param: f64,
+    /// An object inside the blocks of the insert `id`, not the insert itself.
+    pub inner: Option<BlockPath>,
+}
+
+/// Where an object inside the blocks of an insert is: its place among the objects of
+/// the block of the insert and, when it is in a nested insert, among those of the
+/// blocks inside, from the outermost (as the inserts a DIMASSOC names before it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct BlockPath {
+    len: u8,
+    index: [u32; 4],
+}
+
+impl BlockPath {
+    /// The deepest an object is followed.
+    pub const MAX: usize = 4;
+
+    pub fn new(indices: &[u32]) -> Option<Self> {
+        if indices.is_empty() || indices.len() > Self::MAX {
+            return None;
+        }
+        let mut index = [0; 4];
+        index[..indices.len()].copy_from_slice(indices);
+        Some(Self { len: indices.len() as u8, index })
+    }
+
+    pub fn indices(&self) -> &[u32] {
+        &self.index[..self.len as usize]
+    }
 }
 
 /// The points of an object a dimension can follow.
@@ -333,17 +363,70 @@ fn followed(r: &DimRef, before: &EntityKind, after: &EntityKind) -> Option<DimRe
 }
 
 impl Document {
+    /// The object a reference names, where it is in the model: an object of the model
+    /// or one inside the blocks of the insert `id`, placed where the insert shows it.
+    pub fn referenced(&self, id: EntityId, inner: Option<BlockPath>) -> Option<Cow<'_, EntityKind>> {
+        let mut kind = &self.entity(id)?.kind;
+        let Some(path) = inner else { return Some(Cow::Borrowed(kind)) };
+        let mut t = Affine2::IDENTITY;
+        for &i in path.indices() {
+            let EntityKind::Insert(ins) = kind else { return None };
+            let b = self.block(&ins.block)?;
+            t = ins.transform(b.base, 0, 0).then(&t);
+            kind = &b.entities.get(i as usize)?.kind;
+        }
+        let mut k = kind.clone();
+        k.transform(&t);
+        Some(Cow::Owned(k))
+    }
+
+    /// The objects within `tol` of `p`, the last drawn first, each insert followed by
+    /// the objects inside its blocks there.
+    fn objects_at(&self, p: Point2, tol: f64) -> Vec<(EntityId, Option<BlockPath>, Cow<'_, EntityKind>)> {
+        let mut out = vec![];
+        for id in self.query(&BBox::new(p, p).inflate(tol)).into_iter().rev() {
+            let Some(e) = self.entity(id) else { continue };
+            out.push((id, None, Cow::Borrowed(&e.kind)));
+            if let EntityKind::Insert(ins) = &e.kind {
+                self.inside(id, ins, &Affine2::IDENTITY, &mut vec![], p, tol, &mut out);
+            }
+        }
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn inside(&self, id: EntityId, ins: &crate::entity::Insert, outer: &Affine2, path: &mut Vec<u32>, p: Point2, tol: f64, out: &mut Vec<(EntityId, Option<BlockPath>, Cow<'_, EntityKind>)>) {
+        let Some(b) = self.block(&ins.block) else { return };
+        if b.xref.is_some() || path.len() >= BlockPath::MAX {
+            return;
+        }
+        let t = ins.transform(b.base, 0, 0).then(outer);
+        for (i, e) in b.entities.iter().enumerate().rev() {
+            path.push(i as u32);
+            if let EntityKind::Insert(nested) = &e.kind {
+                self.inside(id, nested, &t, path, p, tol, out);
+            } else {
+                let local = e.kind.local_bbox();
+                if !local.is_empty() && BBox::from_points(local.corners().map(|c| t.apply(c))).inflate(tol).contains_point(p) {
+                    let mut k = e.kind.clone();
+                    k.transform(&t);
+                    out.push((id, BlockPath::new(path), Cow::Owned(k)));
+                }
+            }
+            path.pop();
+        }
+    }
+
     /// The references of the definition points of `d` to the objects they lie on.
     pub fn find_references(&self, d: &Dimension) -> Vec<DimRef> {
         if let Some((c, radius)) = circle_of(d) {
             let p = d.def_point2;
             let tol = tolerance(p) + radius * 1e-9;
             return self
-                .query(&BBox::new(p, p).inflate(tol))
+                .objects_at(p, tol)
                 .into_iter()
-                .rev()
-                .find(|id| self.entity(*id).and_then(|e| circle(&e.kind)).is_some_and(|(k, r)| near(k, c) && (r - radius).abs() <= tol))
-                .map(|id| DimRef { slot: 1, id, other: None, kind: PointRef::Center, segment: 0, param: 0.0 })
+                .find(|o| circle(&o.2).is_some_and(|(k, r)| near(k, c) && (r - radius).abs() <= tol))
+                .map(|(id, inner, _)| DimRef { slot: 1, id, other: None, kind: PointRef::Center, segment: 0, param: 0.0, inner })
                 .into_iter()
                 .collect();
         }
@@ -356,18 +439,19 @@ impl Document {
         slots(d)
             .into_iter()
             .filter_map(|(slot, p)| {
-                // Ends and centers before midpoints and quadrants.
+                // Ends and centers before midpoints and quadrants; the objects inside a
+                // block before the point it is inserted at.
                 let rank = |k: PointRef| match k {
                     PointRef::Mid => 1,
                     PointRef::Quadrant => 2,
+                    PointRef::Insert => 3,
                     _ => 0,
                 };
                 let mut best: Option<(i32, DimRef)> = None;
-                for id in self.query(&BBox::new(p, p).inflate(tolerance(p))).into_iter().rev() {
-                    let Some(e) = self.entity(id) else { continue };
-                    for (kind, segment, param, q) in candidates(&e.kind) {
+                for (id, inner, k) in self.objects_at(p, tolerance(p)) {
+                    for (kind, segment, param, q) in candidates(&k) {
                         if near(p, q) && best.is_none_or(|b| rank(kind) < b.0) {
-                            best = Some((rank(kind), DimRef { slot, id, other: None, kind, segment, param }));
+                            best = Some((rank(kind), DimRef { slot, id, other: None, kind, segment, param, inner }));
                         }
                     }
                 }
@@ -386,7 +470,7 @@ impl Document {
         let (a1, a2) = ((d.def_point2 - c).angle(), (d.def_point3 - c).angle());
         let on = |a: &ArcOf| near(a.center, c) && (a.radius - radius).abs() <= tol && a.holds(a1) && a.holds(a2);
         let p = d.def_point2;
-        let Some((id, arc)) = self.query(&BBox::new(p, p).inflate(tol)).into_iter().rev().find_map(|id| Some((id, arcs(&self.entity(id)?.kind).into_iter().find(on)?))) else {
+        let Some((id, inner, arc)) = self.objects_at(p, tol).into_iter().find_map(|(id, inner, k)| Some((id, inner, arcs(&k).into_iter().find(on)?))) else {
             return vec![];
         };
         let end = |slot: u8, p: Point2, t: f64| {
@@ -397,11 +481,11 @@ impl Document {
             } else {
                 (PointRef::Near, t)
             };
-            DimRef { slot, id, other: None, kind, segment: arc.segment, param }
+            DimRef { slot, id, other: None, kind, segment: arc.segment, param, inner }
         };
         // The center has the angle where the arc starts counter-clockwise.
         let param = normalize_angle(arc.start.min(arc.start + arc.sweep));
-        vec![end(0, d.def_point2, a1), end(1, d.def_point3, a2), DimRef { slot: 2, id, other: None, kind: PointRef::Center, segment: arc.segment, param }]
+        vec![end(0, d.def_point2, a1), end(1, d.def_point3, a2), DimRef { slot: 2, id, other: None, kind: PointRef::Center, segment: arc.segment, param, inner }]
     }
 
     /// The references of the angle between two lines: the ends of the lines (or straight
@@ -409,9 +493,9 @@ impl Document {
     fn line_references(&self, d: &Dimension) -> Vec<DimRef> {
         let mut out = vec![];
         for (slot, p, q) in [(0, d.def_point2, d.def_point3), (2, d.def_point4, d.definition_point)] {
-            let found = self.query(&BBox::new(p, p).inflate(tolerance(p))).into_iter().rev().find_map(|id| {
-                straights(&self.entity(id)?.kind).into_iter().find_map(|(segment, a, b)| {
-                    let r = |slot: u8, kind: PointRef| DimRef { slot, id, other: None, kind, segment, param: if kind == PointRef::End { 1.0 } else { 0.0 } };
+            let found = self.objects_at(p, tolerance(p)).into_iter().find_map(|(id, inner, k)| {
+                straights(&k).into_iter().find_map(|(segment, a, b)| {
+                    let r = |slot: u8, kind: PointRef| DimRef { slot, id, other: None, kind, segment, param: if kind == PointRef::End { 1.0 } else { 0.0 }, inner };
                     if near(p, a) && near(q, b) {
                         Some([r(slot, PointRef::Start), r(slot + 1, PointRef::End)])
                     } else if near(p, b) && near(q, a) {
@@ -428,7 +512,7 @@ impl Document {
 
     /// Where a reference is now.
     fn reference_point(&self, r: &DimRef) -> Option<Point2> {
-        let k = &self.entity(r.id)?.kind;
+        let k = &*self.referenced(r.id, r.inner)?;
         if !matches!(r.kind, PointRef::Intersection | PointRef::Apparent) {
             return locate(k, r);
         }
@@ -460,7 +544,7 @@ impl Document {
         refs.into_iter()
             .filter(|r| match circle_of(d) {
                 Some((c, radius)) => {
-                    self.entity(r.id).and_then(|e| circle(&e.kind)).is_some_and(|(c2, r2)| close(c, c2) && (radius - r2).abs() <= 1e-6 * (1.0 + radius))
+                    self.referenced(r.id, r.inner).and_then(|k| circle(&k)).is_some_and(|(c2, r2)| close(c, c2) && (radius - r2).abs() <= 1e-6 * (1.0 + radius))
                 }
                 None => slots(d).iter().find(|s| s.0 == r.slot).zip(self.reference_point(r)).is_some_and(|(s, p)| close(s.1, p)),
             })
@@ -487,10 +571,15 @@ impl Document {
                     let normal = |a: Point2, b: Point2| (b - a).normalize().perp();
                     let off = (d.definition_point - d.def_point3).dot(normal(d.def_point2, d.def_point3));
                     n.definition_point = n.def_point3 + normal(n.def_point2, n.def_point3) * off;
+                } else {
+                    // On the same dimension line, across from the second point, as
+                    // AutoCAD keeps it.
+                    let dir = Vec2::from_angle(d.rotation);
+                    n.definition_point = d.definition_point + dir * (n.def_point3 - d.definition_point).dot(dir);
                 }
             }
             DimensionType::Radius | DimensionType::Diameter => {
-                let found = d.assoc.iter().find_map(|r| circle(&self.entity(r.id)?.kind));
+                let found = d.assoc.iter().find_map(|r| circle(&*self.referenced(r.id, r.inner)?));
                 if let (Some((c0, r0)), Some((c, r))) = (circle_of(d), found) {
                     let dir = (d.def_point2 - c0).normalize();
                     let dir = if dir.length() == 0.0 { Vec2::X } else { dir };
@@ -522,7 +611,7 @@ impl Document {
                 }
             }
             DimensionType::JoggedRadius => {
-                let found = d.assoc.iter().find_map(|r| circle(&self.entity(r.id)?.kind));
+                let found = d.assoc.iter().find_map(|r| circle(&*self.referenced(r.id, r.inner)?));
                 if let (Some((c0, _)), Some((c, r))) = (circle_of(d), found) {
                     let dir = (d.def_point2 - c0).normalize();
                     let dir = if dir.length() == 0.0 { Vec2::X } else { dir };
@@ -598,6 +687,8 @@ impl Document {
                 .assoc
                 .iter()
                 .filter_map(|r| match (before.get(&r.id), self.entity(r.id)) {
+                    // Inside a block: the insert moved, the object is the same.
+                    (Some(_), Some(_)) if r.inner.is_some() => Some(*r),
                     (Some(b), Some(e)) => followed(r, b, &e.kind),
                     // Erased: kept, an undo brings the object back.
                     _ => Some(*r),
@@ -930,8 +1021,8 @@ mod tests {
         let a = d.add(Entity::new(Line::new(p(0.0, 0.0), p(100.0, 0.0))));
         let b = d.add(Entity::new(Line::new(p(30.0, -10.0), p(30.0, 10.0))));
         let m = d.create_dimension(linear(p(30.0, 0.0), p(100.0, 0.0), p(0.0, -20.0), false));
-        let cross = DimRef { slot: 0, id: a, other: Some(b), kind: PointRef::Intersection, segment: 0, param: 0.3 };
-        let end = DimRef { slot: 1, id: a, other: None, kind: PointRef::End, segment: 0, param: 1.0 };
+        let cross = DimRef { slot: 0, id: a, other: Some(b), kind: PointRef::Intersection, segment: 0, param: 0.3, inner: None };
+        let end = DimRef { slot: 1, id: a, other: None, kind: PointRef::End, segment: 0, param: 1.0, inner: None };
         // One that is not where the point is does not pass.
         assert_eq!(d.checked_references(m, vec![cross, DimRef { kind: PointRef::Start, ..end }]), [cross]);
         assert_eq!(d.checked_references(m, vec![cross, end]), [cross, end]);

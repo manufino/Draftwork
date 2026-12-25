@@ -29,7 +29,7 @@ pub mod text;
 pub mod tolerance;
 pub mod xref;
 
-pub use assoc::{DimRef, PointRef};
+pub use assoc::{BlockPath, DimRef, PointRef};
 pub use color::{Color, Rgb};
 pub use dimension::{ARROWS, AngleUnit, DimGeom, DimStyle, LinearUnit, arrow_label, arrow_name};
 pub use document::{Block, Document, Header};

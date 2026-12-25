@@ -405,13 +405,15 @@ pub fn dimassoc(r: &Rec, typ: u16) -> Vec<u8> {
     o.d.bl(body.i(90, 0) as i32);
     o.d.b(body.i(70, 0) != 0);
     o.d.rc(body.i(71, 0) as u8);
-    let (mut snap, mut id, mut sub, mut segment, mut param, mut pt) = (0u8, 0u64, 2i16, 0i32, 0.0f64, [0.0; 3]);
+    let (mut snap, mut sub, mut segment, mut param, mut pt) = (0u8, 2i16, 0i32, 0.0f64, [0.0; 3]);
+    // The object and, inside blocks, the inserts it is in before it.
+    let mut ids: Vec<u64> = vec![];
     let mut other = 0u64;
     for (c, v) in &body.pairs {
         let v = v.trim();
         match *c {
             72 => snap = v.parse().unwrap_or(0),
-            331 => id = u64::from_str_radix(v, 16).unwrap_or(0),
+            331 => ids.push(u64::from_str_radix(v, 16).unwrap_or(0)),
             332 => other = u64::from_str_radix(v, 16).unwrap_or(0),
             73 => sub = v.parse().unwrap_or(2),
             91 => segment = v.parse().unwrap_or(0),
@@ -423,8 +425,10 @@ pub fn dimassoc(r: &Rec, typ: u16) -> Vec<u8> {
             75 => {
                 o.d.t("AcDbOsnapPointRef");
                 o.d.rc(snap);
-                o.d.bl(1);
-                o.h.h(4, id);
+                o.d.bl(ids.len() as i32);
+                for id in std::mem::take(&mut ids) {
+                    o.h.h(4, id);
+                }
                 o.d.bs(sub);
                 o.d.bl(segment);
                 o.d.bs(0); // no reference paths

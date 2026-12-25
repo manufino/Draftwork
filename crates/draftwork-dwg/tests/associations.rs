@@ -55,8 +55,8 @@ fn every_version() {
     };
     let cross = d.add(Entity::new(Line::new(p(70.0, -10.0), p(70.0, 10.0))));
     let id = d.create_dimension(DimGeom::Linear { p1: p(70.0, 0.0), p2: p(100.0, 0.0), line_point: p(0.0, -60.0), angle: 0.0, aligned: false });
-    let r = draftwork_core::DimRef { slot: 0, id: line, other: Some(cross), kind: draftwork_core::PointRef::Intersection, segment: 0, param: 0.7 };
-    let near = draftwork_core::DimRef { slot: 1, id: line, other: None, kind: draftwork_core::PointRef::Near, segment: 0, param: 1.0 };
+    let r = draftwork_core::DimRef { slot: 0, id: line, other: Some(cross), kind: draftwork_core::PointRef::Intersection, segment: 0, param: 0.7, inner: None };
+    let near = draftwork_core::DimRef { slot: 1, id: line, other: None, kind: draftwork_core::PointRef::Near, segment: 0, param: 1.0, inner: None };
     assert_ne!(line, pl);
     d.set_references(id, vec![r, near]);
     let dir = std::env::var_os("DRAFTWORK_OUT").map(Into::into).unwrap_or_else(std::env::temp_dir);

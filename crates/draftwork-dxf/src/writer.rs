@@ -64,6 +64,10 @@ struct W {
     pending_member: Option<((usize, usize), Vec<u64>)>,
     /// Handles of the objects of the layouts in groups.
     layout_member_handles: std::collections::HashMap<(usize, usize), u64>,
+    /// The object of a block being written: (block, place in it).
+    block_member: Option<(String, usize)>,
+    /// Handles of the objects of the blocks, by block and place.
+    block_member_handles: std::collections::HashMap<(String, usize), u64>,
     /// `Some`: the vertices of the polylines go here, by handle, instead of the text.
     vertices: Option<PolyVertices>,
     /// What the DXF file read has that is not read, put back (DXF files only).
@@ -91,7 +95,7 @@ impl W {
     }
 
     fn new() -> Self {
-        Self { sources: Default::default(), untouched: Default::default(), preserved: None, mleader_styles: vec![], style_handles: Default::default(), ltype_handles: Default::default(), block_handles: Default::default(), z: 0.0, z11: false, out: String::with_capacity(1 << 20), handle: 0x20, paper: false, tables: vec![], image_defs: vec![], image_reactors: vec![], mline_styles: vec![], layer_handles: Default::default(), group_of: Default::default(), dim_dicts: Default::default(), clockwise: Default::default(), member_handles: Default::default(), layout_members: Default::default(), layout_places: None, pending_member: None, layout_member_handles: Default::default(), vertices: None, dxf_kept: None }
+        Self { sources: Default::default(), untouched: Default::default(), preserved: None, mleader_styles: vec![], style_handles: Default::default(), ltype_handles: Default::default(), block_handles: Default::default(), z: 0.0, z11: false, out: String::with_capacity(1 << 20), handle: 0x20, paper: false, tables: vec![], image_defs: vec![], image_reactors: vec![], mline_styles: vec![], layer_handles: Default::default(), group_of: Default::default(), dim_dicts: Default::default(), clockwise: Default::default(), member_handles: Default::default(), layout_members: Default::default(), layout_places: None, pending_member: None, layout_member_handles: Default::default(), block_member: None, block_member_handles: Default::default(), vertices: None, dxf_kept: None }
     }
 
     fn next_handle(&mut self) -> u64 {
@@ -575,7 +579,7 @@ fn write(doc: &Document, mut w: W) -> W {
                     w.group_of.entry(id).or_default().push(assoc);
                 }
             }
-            let clockwise = refs.iter().find(|r| r.segment > 0).and_then(|r| match &doc.entity(r.id)?.kind {
+            let clockwise = refs.iter().find(|r| r.segment > 0).and_then(|r| match &*doc.referenced(r.id, r.inner)? {
                 EntityKind::Polyline(p) => p.vertices.get(r.segment as usize - 1).map(|v| v.bulge < 0.0),
                 _ => None,
             });
@@ -741,15 +745,16 @@ fn write(doc: &Document, mut w: W) -> W {
         w.h(330, a.dict);
         w.pair(100, "AcDbDimAssoc");
         w.h(330, dim);
-        let refs: Vec<DimRef> = (0..4u8).filter_map(|s| refs.iter().find(|r| r.slot == s).copied()).filter(|r| w.member_handles.contains_key(&r.id) && r.other.is_none_or(|o| w.member_handles.contains_key(&o))).collect();
+        let refs: Vec<DimRef> = (0..4u8).filter_map(|s| refs.iter().find(|r| r.slot == s).copied()).filter(|r| !object_path(&w, doc, r).is_empty() && r.other.is_none_or(|o| w.member_handles.contains_key(&o))).collect();
         w.pair(90, refs.iter().fold(0, |f, r| f | 1 << r.slot));
         w.pair(70, 0);
         w.pair(71, 0);
         for r in refs {
-            let id = w.member_handles[&r.id];
             w.pair(1, "AcDbOsnapPointRef");
             w.pair(72, r.kind.code());
-            w.h(331, id);
+            for h in object_path(&w, doc, &r) {
+                w.h(331, h);
+            }
             w.pair(73, 2);
             w.pair(91, r.segment);
             w.f(40, r.param);
@@ -1178,6 +1183,23 @@ fn write_tables(w: &mut W, doc: &Document, block_records: &[(String, u64)], layo
     w.pair(0, "ENDSEC");
 }
 
+/// The handles of the object a reference names: the insert and, for an object inside
+/// its blocks, the nested inserts and the object (none if one was not written).
+fn object_path(w: &W, doc: &Document, r: &DimRef) -> Vec<u64> {
+    let Some(&first) = w.member_handles.get(&r.id) else { return vec![] };
+    let mut out = vec![first];
+    let Some(path) = r.inner else { return out };
+    let Some(mut kind) = doc.entity(r.id).map(|e| &e.kind) else { return vec![] };
+    for &i in path.indices() {
+        let EntityKind::Insert(ins) = kind else { return vec![] };
+        let (Some(b), Some(h)) = (doc.block(&ins.block), w.block_member_handles.get(&(ins.block.clone(), i as usize))) else { return vec![] };
+        let Some(e) = b.entities.get(i as usize) else { return vec![] };
+        out.push(*h);
+        kind = &e.kind;
+    }
+    out
+}
+
 fn write_block_def(
     w: &mut W,
     name: &str,
@@ -1207,10 +1229,13 @@ fn write_block_def(
     w.pt(10, base);
     w.s(3, name);
     w.s(1, xref.map_or("", |x| x.path.as_str()));
+    let user = w.layout_places.is_none() && doc.block(name).is_some();
     for (i, e) in entities.iter().enumerate() {
         w.mark_member(i);
+        w.block_member = user.then(|| (name.to_string(), i));
         write_entity(w, e, record);
     }
+    w.block_member = None;
     let h = w.next_handle();
     w.pair(0, "ENDBLK");
     w.h(5, h);
@@ -1239,6 +1264,9 @@ fn entity_head(w: &mut W, kind: &str, e: &Entity, owner: u64) -> u64 {
     w.h(5, h);
     // An object of a layout in groups: the first record written for it.
     let layout_member = w.pending_member.take();
+    if let Some(at) = w.block_member.take() {
+        w.block_member_handles.insert(at, h);
+    }
     if e.source != 0 {
         let first = *w.sources.entry(e.source).or_insert(h) == h;
         // In a group or tied to objects: what names them is written anew.

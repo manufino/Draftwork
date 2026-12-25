@@ -266,8 +266,10 @@ and automation.
    that cross the dimension; the break size of the styles), kept in DXF and DWG 2000
    to 2018 with those of AutoCAD. Angles between two lines (also straight segments of
    polylines, old or new kind) tied to the lines and following them as AutoCAD does,
-   in DXF and DWG 2000 to 2018. Missing: associations in layouts, with objects
-   inside blocks and of points that are not where their
+   in DXF and DWG 2000 to 2018. Dimensions tied to objects inside blocks, also of
+   nested inserts, following the inserts as AutoCAD does, in DXF and DWG 2000 to 2018.
+   Missing: associations in layouts, crossings of objects inside blocks, objects of a
+   block edited in place, and points that are not where their
    dimension is (reported when the file is opened, lost when saving); stacked
    fractions in multiline texts; FIELD in texts (date, file name, area...); arrowheads that are blocks
    of the drawing (drawn closed filled, kept).
