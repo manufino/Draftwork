@@ -1660,3 +1660,7 @@ str	Draw dim line between ext lines	Maßlinie zwischen Hilfslinien zeichnen
 str	Text alignment	Textausrichtung
 str	Aligned with dimension line	An Maßlinie ausgerichtet
 str	ISO standard	ISO-Standard
+str	Text placement when moved	Textposition beim Verschieben
+str	Beside the dimension line	Neben der Maßlinie
+str	Over dimension line, with leader	Über der Maßlinie, mit Führungslinie
+str	Over dimension line, without leader	Über der Maßlinie, ohne Führungslinie

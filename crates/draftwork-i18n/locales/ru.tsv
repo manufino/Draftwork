@@ -1660,3 +1660,7 @@ str	Draw dim line between ext lines	Рисовать размерную лини
 str	Text alignment	Ориентация текста
 str	Aligned with dimension line	Вдоль размерной линии
 str	ISO standard	Стандарт ISO
+str	Text placement when moved	Размещение перемещённого текста
+str	Beside the dimension line	Рядом с размерной линией
+str	Over dimension line, with leader	Над размерной линией, с выноской
+str	Over dimension line, without leader	Над размерной линией, без выноски

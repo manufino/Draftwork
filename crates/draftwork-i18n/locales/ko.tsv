@@ -1660,3 +1660,7 @@ str	Draw dim line between ext lines	치수보조선 사이에 치수선 그리�
 str	Text alignment	문자 정렬
 str	Aligned with dimension line	치수선에 정렬
 str	ISO standard	ISO 표준
+str	Text placement when moved	이동한 문자 배치
+str	Beside the dimension line	치수선 옆에
+str	Over dimension line, with leader	치수선 위, 지시선 있음
+str	Over dimension line, without leader	치수선 위, 지시선 없음

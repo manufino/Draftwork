@@ -1660,3 +1660,7 @@ str	Draw dim line between ext lines	寸法補助線の間に寸法線を記入
 str	Text alignment	文字の位置合わせ
 str	Aligned with dimension line	寸法線に位置合わせ
 str	ISO standard	ISO 規格
+str	Text placement when moved	移動した文字の配置
+str	Beside the dimension line	寸法線の横に
+str	Over dimension line, with leader	寸法線の上、引出線あり
+str	Over dimension line, without leader	寸法線の上、引出線なし

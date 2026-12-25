@@ -342,6 +342,9 @@ pub struct DimStyle {
     /// or inside the circle (DIMTIH) and outside them (DIMTOH).
     pub inside_horizontal: bool,
     pub outside_horizontal: bool,
+    /// A text moved by hand (DIMTMOVE): 0 the dimension line moves with it, 1 a leader
+    /// from the dimension line to it, 2 it alone.
+    pub text_move: u8,
     /// What goes outside the extension lines first when text and arrows do not fit
     /// between them (DIMATFIT): 0 both, 1 the arrows, 2 the text, 3 the best fit.
     pub fit: u8,
@@ -435,6 +438,7 @@ impl DimStyle {
             text_just: 0,
             inside_horizontal: false,
             outside_horizontal: false,
+            text_move: 0,
             fit: 3,
             text_inside: false,
             suppress_outside_arrows: false,
@@ -581,6 +585,7 @@ impl DimStyle {
             280 => self.text_just = n.clamp(0, 4) as u8,
             289 => self.fit = n.clamp(0, 3) as u8,
             73 => self.inside_horizontal = n != 0,
+            279 => self.text_move = n.clamp(0, 2) as u8,
             74 => self.outside_horizontal = n != 0,
             174 => self.text_inside = n != 0,
             175 => self.suppress_outside_arrows = n != 0,
@@ -721,6 +726,8 @@ pub struct DimBuild {
     /// fractions): they move with it.
     text_center: Option<(Point2, f64)>,
     text_lines: Vec<usize>,
+    /// The dimension line moved with the text (DIMTMOVE 0): a point of it.
+    line_point: Option<Point2>,
 }
 
 /// Angle of a text kept readable (never upside down).
@@ -955,7 +962,18 @@ pub fn build(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>) -> DimB
 
 /// [`build`] with the changes made to one dimension.
 pub fn build_look(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, look: &DimLook) -> DimBuild {
-    let mut b = build_plain(st, geom, text_override, look.oblique);
+    // A linear dimension whose text was moved: as DIMTMOVE says, its line with it (0),
+    // a leader to it (1) or the text alone (2).
+    if let (DimGeom::Linear { .. }, Some(at), 0.0) = (geom, look.text_at, look.text_rotation) {
+        let g = match *geom {
+            DimGeom::Linear { p1, p2, angle, aligned, .. } if st.text_move == 0 => DimGeom::Linear { p1, p2, line_point: at, angle, aligned },
+            g => g,
+        };
+        let mut b = build_plain(st, &g, text_override, look.oblique, Some(at));
+        b.line_point = (st.text_move == 0).then_some(at);
+        return b;
+    }
+    let mut b = build_plain(st, geom, text_override, look.oblique, None);
     // Center and angle of the (first) text.
     let first = b.entities.iter().find_map(|e| match &e.kind {
         EntityKind::Text(t) => {
@@ -984,7 +1002,8 @@ pub fn build_look(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, lo
     b
 }
 
-fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, oblique: f64) -> DimBuild {
+/// `moved`: where the text of a linear dimension was moved (see [`build_look`]).
+fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, oblique: f64, moved: Option<Point2>) -> DimBuild {
     let mut b = Builder { st, out: vec![], measure: None, center: None, text_lines: vec![], middle: false };
     let s = b.s();
     let (measurement, text, text_point) = match *geom {
@@ -1040,7 +1059,65 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
             // line an arrow long (under the whole text when it is above), as AutoCAD.
             let stub = q2 + u * if outside { 2.0 * a } else { a };
             let hook = Vec2::new(if u.x >= 0.0 { 1.0 } else { -1.0 }, 0.0);
+            // Moved by hand: along the line between the extension lines (DIMTMOVE 0)
+            // as if placed there; beyond them, or with a leader, or alone, below.
+            let along_moved = moved.map(|at| (at - q1).dot(u));
+            let forced = along_moved.filter(|t| st.text_move == 0 && (0.0..=m).contains(t)).map(|t| q1 + u * t);
+            let fit = if forced.is_some() { Fit { text_in: true, ..fit } } else { fit };
+            if let Some(at) = moved.filter(|_| forced.is_none()) {
+                let arrows_in = m > 2.0 * (a + g) + 1e-9 * (1.0 + m);
+                let arrows_out = !arrows_in && !st.suppress_outside_arrows && m > 1e-12;
+                if arrows_in || st.force_line {
+                    b.line(q1, q2);
+                }
+                if arrows_in {
+                    b.arrow(q1, -dir, false);
+                    b.arrow(q2, dir, true);
+                } else if arrows_out {
+                    b.arrow(q1, dir, false);
+                    b.arrow(q2, -dir, true);
+                    b.line(q1 - u * a, q1 - u * (2.0 * a));
+                    b.line(q2 + u * a, q2 + u * (2.0 * a));
+                }
+                let point = match st.text_move {
+                    0 => {
+                        // Beyond an extension line: the line on to the text.
+                        let t = along_moved.unwrap_or(0.0);
+                        let (from, to) = if t > m { (m, if st.text_above { t + half } else { t - half }) } else { (0.0, if st.text_above { t - half } else { t + half }) };
+                        if (to - from).abs() > 1e-12 && (to > from) == (t > m) {
+                            b.line(q1 + u * from, q1 + u * to);
+                        }
+                        let c = q1 + u * t;
+                        b.text(c, angle, &txt, true);
+                        c
+                    }
+                    1 => {
+                        // A leader from the middle of the line, a line two gaps long (under
+                        // the whole text when it is above), the text from the point on.
+                        let m0 = q1.midpoint(q2);
+                        let td = Vec2::from_angle(readable(angle));
+                        let hd = if (at - m0).dot(td) >= 0.0 { td } else { -td };
+                        if st.text_above {
+                            b.line(m0, at - hd * g);
+                            b.line(at - hd * g, at + hd * (width + g));
+                        } else {
+                            b.line(m0, at - hd * (3.0 * g));
+                            b.line(at - hd * (3.0 * g), at - hd * g);
+                        }
+                        b.text(at + hd * (width / 2.0), angle, &txt, true);
+                        at
+                    }
+                    _ => {
+                        b.middle = true;
+                        b.text(at, angle, &txt, true);
+                        b.middle = false;
+                        at
+                    }
+                };
+                return DimBuild { entities: b.out, measurement: value, text: txt, text_point: point, text_center: b.center, text_lines: b.text_lines, line_point: None };
+            }
             let mid = match st.text_just {
+                _ if forced.is_some() => forced.unwrap_or(q1),
                 1 if side => q1 + dir * ((a + 2.0 * g + width / 2.0) / m),
                 2 if side => q2 - dir * ((a + 2.0 * g + width / 2.0) / m),
                 _ if outside_h => stub + hook * (if st.text_above { 0.0 } else { a } + g + width / 2.0),
@@ -1292,7 +1369,7 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
             (value, txt, at)
         }
     };
-    DimBuild { entities: b.out, measurement, text, text_point, text_center: b.center, text_lines: b.text_lines }
+    DimBuild { entities: b.out, measurement, text, text_point, text_center: b.center, text_lines: b.text_lines, line_point: None }
 }
 
 /// Vertex of an angular dimension (origin for the other kinds).
@@ -1658,12 +1735,23 @@ impl Document {
         let mut block = Block::new(&name, Point2::ZERO);
         block.entities = built.entities;
         self.insert_block(block);
+        // The dimension line moved with its text (DIMTMOVE 0): its point there.
+        let line = match (built.line_point, geom_of(&d)) {
+            (Some(lp), Some(DimGeom::Linear { angle, .. })) => {
+                let n = Vec2::from_angle(angle).perp();
+                Some(d.definition_point + n * (lp - d.definition_point).dot(n))
+            }
+            _ => None,
+        };
         self.modify(id, |e| {
             if let EntityKind::Dimension(x) = &mut e.kind {
                 x.block = name.clone();
                 x.measurement = built.measurement;
                 x.text_mid_point = built.text_point;
                 x.block_transform = draftwork_geom::Affine2::IDENTITY;
+                if let Some(p) = line {
+                    x.definition_point = p;
+                }
             }
         })
     }
@@ -2187,6 +2275,34 @@ mod tests {
         d.regenerate_dimension(id);
         let after = lines(&d);
         assert!(after.len() == before.len() && after.iter().zip(&before).all(|(a, b)| a.start.approx_eq(b.start, 1e-9) && a.end.approx_eq(b.end, 1e-9)), "{after:?}");
+    }
+
+    /// DIMTMOVE: a linear dimension whose text was moved, as AutoCAD draws it (text
+    /// 2.5, gap 0.625, "30" 3.6 wide): its line moved there (0), a leader from the
+    /// middle of the line to a line two gaps long before the text (1), the text alone
+    /// with the line whole (2).
+    #[test]
+    fn moved_text() {
+        let mut st = DimStyle::iso25("ISO-25");
+        st.text_above = false;
+        let g = DimGeom::Linear { p1: Point2::ZERO, p2: Point2::new(30.0, 0.0), line_point: Point2::new(15.0, -10.0), angle: 0.0, aligned: false };
+        let look = DimLook { text_at: Some(Point2::new(45.0, -20.0)), ..Default::default() };
+        let lines = |b: &DimBuild| -> Vec<(Point2, Point2)> { b.entities.iter().filter_map(|e| match &e.kind {
+            EntityKind::Line(l) => Some((l.start, l.end)),
+            _ => None,
+        }).collect() };
+        let has = |b: &DimBuild, a: (f64, f64), z: (f64, f64)| lines(b).iter().any(|l| l.0.approx_eq(Point2::new(a.0, a.1), 1e-9) && l.1.approx_eq(Point2::new(z.0, z.1), 1e-9));
+        st.text_move = 0;
+        let b = build_look(&st, &g, None, &look);
+        assert!(has(&b, (0.0, -20.0), (30.0, -20.0)) && has(&b, (30.0, -20.0), (45.0 - 1.8 - 0.625, -20.0)), "{:?}", lines(&b));
+        assert_eq!(b.line_point, Some(Point2::new(45.0, -20.0)));
+        st.text_move = 1;
+        let b = build_look(&st, &g, None, &look);
+        assert!(has(&b, (0.0, -10.0), (30.0, -10.0)) && has(&b, (15.0, -10.0), (43.125, -20.0)) && has(&b, (43.125, -20.0), (44.375, -20.0)), "{:?}", lines(&b));
+        assert!(b.text_point.approx_eq(Point2::new(45.0, -20.0), 1e-9));
+        st.text_move = 2;
+        let b = build_look(&st, &g, None, &look);
+        assert_eq!(lines(&b).iter().filter(|l| l.0.y == -10.0 && l.1.y == -10.0).count(), 1, "{:?}", lines(&b));
     }
 
     /// DIMARCSYM: the arc symbol before the text, above it or none; DIMJOGANG: the jog.

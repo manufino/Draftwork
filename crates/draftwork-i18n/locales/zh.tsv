@@ -1660,3 +1660,7 @@ str	Draw dim line between ext lines	在尺寸界线之间绘制尺寸线
 str	Text alignment	文字对齐
 str	Aligned with dimension line	与尺寸线对齐
 str	ISO standard	ISO 标准
+str	Text placement when moved	移动文字时的位置
+str	Beside the dimension line	尺寸线旁边
+str	Over dimension line, with leader	尺寸线上方，带引线
+str	Over dimension line, without leader	尺寸线上方，不带引线

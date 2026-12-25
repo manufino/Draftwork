@@ -1660,3 +1660,7 @@ str	Draw dim line between ext lines	Dibujar línea de cota entre líneas de refe
 str	Text alignment	Alineación del texto
 str	Aligned with dimension line	Alineado con línea de cota
 str	ISO standard	Norma ISO
+str	Text placement when moved	Posición del texto desplazado
+str	Beside the dimension line	Junto a la línea de cota
+str	Over dimension line, with leader	Sobre la línea de cota, con directriz
+str	Over dimension line, without leader	Sobre la línea de cota, sin directriz

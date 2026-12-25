@@ -1660,3 +1660,7 @@ str	Draw dim line between ext lines	Rysuj linię wymiarową między liniami pomo
 str	Text alignment	Wyrównanie tekstu
 str	Aligned with dimension line	Wyrównany do linii wymiarowej
 str	ISO standard	Norma ISO
+str	Text placement when moved	Położenie przesuniętego tekstu
+str	Beside the dimension line	Obok linii wymiarowej
+str	Over dimension line, with leader	Nad linią wymiarową, z odnośnikiem
+str	Over dimension line, without leader	Nad linią wymiarową, bez odnośnika

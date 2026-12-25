@@ -1660,3 +1660,7 @@ str	Draw dim line between ext lines	Uzatma çizgileri arasına ölçü çizgisi 
 str	Text alignment	Metin hizalama
 str	Aligned with dimension line	Ölçü çizgisiyle hizalı
 str	ISO standard	ISO standardı
+str	Text placement when moved	Taşınan metnin konumu
+str	Beside the dimension line	Ölçü çizgisinin yanında
+str	Over dimension line, with leader	Ölçü çizgisinin üstünde, kılavuzlu
+str	Over dimension line, without leader	Ölçü çizgisinin üstünde, kılavuzsuz

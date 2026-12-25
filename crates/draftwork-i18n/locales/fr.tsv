@@ -1660,3 +1660,7 @@ str	Draw dim line between ext lines	Tracer la ligne de cote entre les lignes d'a
 str	Text alignment	Alignement du texte
 str	Aligned with dimension line	Aligné sur la ligne de cote
 str	ISO standard	Norme ISO
+str	Text placement when moved	Position du texte déplacé
+str	Beside the dimension line	À côté de la ligne de cote
+str	Over dimension line, with leader	Au-dessus de la ligne de cote, avec ligne de repère
+str	Over dimension line, without leader	Au-dessus de la ligne de cote, sans ligne de repère

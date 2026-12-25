@@ -1660,3 +1660,7 @@ str	Draw dim line between ext lines	विस्तार रेखाओं क
 str	Text alignment	पाठ संरेखण
 str	Aligned with dimension line	आयाम रेखा के साथ संरेखित
 str	ISO standard	ISO मानक
+str	Text placement when moved	खिसकाए गए पाठ का स्थान
+str	Beside the dimension line	आयाम रेखा के पास
+str	Over dimension line, with leader	आयाम रेखा के ऊपर, लीडर के साथ
+str	Over dimension line, without leader	आयाम रेखा के ऊपर, लीडर के बिना

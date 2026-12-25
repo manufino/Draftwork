@@ -2090,6 +2090,15 @@ fn dimstyle_manager(app: &mut DraftworkApp, ui: &mut Ui) {
                         ui.label(t!("Draw dim line between ext lines"));
                         ui.checkbox(&mut st.force_line, "");
                         ui.end_row();
+                        // A text moved by hand (DIMTMOVE).
+                        ui.label(t!("Text placement when moved"));
+                        let moves = ["Beside the dimension line", "Over dimension line, with leader", "Over dimension line, without leader"];
+                        ComboBox::from_id_salt("dim_tmove").selected_text(t!(moves[st.text_move.min(2) as usize])).width(220.0).show_ui(ui, |ui| {
+                            for (i, n) in moves.iter().enumerate() {
+                                ui.selectable_value(&mut st.text_move, i as u8, t!(n));
+                            }
+                        });
+                        ui.end_row();
                     }
                     3 => {
                         // Primary units: format, precision, zeros, scale, rounding,
