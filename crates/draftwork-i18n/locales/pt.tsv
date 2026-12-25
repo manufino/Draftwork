@@ -1651,3 +1651,9 @@ str	Horizontal	Horizontal
 str	Diagonal	Diagonal
 str	Not stacked	Não empilhada
 str	Fraction height scale	Escala de altura da fração
+str	Move outside first	Mover para fora primeiro
+str	Either text or arrows (best fit)	Texto ou setas (melhor ajuste)
+str	Both text and arrows	Texto e setas
+str	Always keep text between ext lines	Texto sempre entre as linhas de extensão
+str	Suppress arrows if they don't fit inside extension lines	Suprimir setas se não couberem entre as linhas de extensão
+str	Draw dim line between ext lines	Desenhar linha de cota entre as linhas de extensão

@@ -1651,3 +1651,9 @@ str	Horizontal	수평
 str	Diagonal	대각선
 str	Not stacked	스택 안 함
 str	Fraction height scale	분수 높이 축척
+str	Move outside first	먼저 바깥으로 이동
+str	Either text or arrows (best fit)	문자 또는 화살표(최적 맞춤)
+str	Both text and arrows	문자와 화살표
+str	Always keep text between ext lines	문자를 항상 치수보조선 사이에 유지
+str	Suppress arrows if they don't fit inside extension lines	치수보조선 사이에 맞지 않으면 화살표 억제
+str	Draw dim line between ext lines	치수보조선 사이에 치수선 그리기

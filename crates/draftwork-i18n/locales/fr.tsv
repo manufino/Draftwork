@@ -1651,3 +1651,9 @@ str	Horizontal	Horizontal
 str	Diagonal	Diagonal
 str	Not stacked	Non empilée
 str	Fraction height scale	Échelle de hauteur des fractions
+str	Move outside first	Déplacer d'abord à l'extérieur
+str	Either text or arrows (best fit)	Texte ou flèches (meilleur ajustement)
+str	Both text and arrows	Texte et flèches
+str	Always keep text between ext lines	Texte toujours entre les lignes d'attache
+str	Suppress arrows if they don't fit inside extension lines	Supprimer les flèches si elles ne tiennent pas entre les lignes d'attache
+str	Draw dim line between ext lines	Tracer la ligne de cote entre les lignes d'attache

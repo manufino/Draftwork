@@ -1651,3 +1651,9 @@ str	Horizontal	Poziomy
 str	Diagonal	Ukośny
 str	Not stacked	Nie piętrowy
 str	Fraction height scale	Skala wysokości ułamka
+str	Move outside first	Najpierw przenieś na zewnątrz
+str	Either text or arrows (best fit)	Tekst lub strzałki (najlepsze dopasowanie)
+str	Both text and arrows	Tekst i strzałki
+str	Always keep text between ext lines	Tekst zawsze między liniami pomocniczymi
+str	Suppress arrows if they don't fit inside extension lines	Pomiń strzałki, jeśli nie mieszczą się między liniami pomocniczymi
+str	Draw dim line between ext lines	Rysuj linię wymiarową między liniami pomocniczymi

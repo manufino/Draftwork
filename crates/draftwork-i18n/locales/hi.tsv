@@ -1651,3 +1651,9 @@ str	Horizontal	क्षैतिज
 str	Diagonal	विकर्ण
 str	Not stacked	बिना स्टैक
 str	Fraction height scale	भिन्न ऊँचाई स्केल
+str	Move outside first	पहले बाहर ले जाएँ
+str	Either text or arrows (best fit)	पाठ या तीर (सर्वोत्तम)
+str	Both text and arrows	पाठ और तीर
+str	Always keep text between ext lines	पाठ सदा विस्तार रेखाओं के बीच
+str	Suppress arrows if they don't fit inside extension lines	विस्तार रेखाओं के बीच न आएँ तो तीर छिपाएँ
+str	Draw dim line between ext lines	विस्तार रेखाओं के बीच आयाम रेखा खींचें

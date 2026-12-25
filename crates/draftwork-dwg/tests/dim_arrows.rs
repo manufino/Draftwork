@@ -194,3 +194,25 @@ fn user_arrow_blocks() {
     assert_eq!(r.dim_styles.get(&d.header.current_dim_style).map(|s| s.arrow1.clone()), Some("TICK".into()));
     assert_eq!(user_arrows(&r), autocad);
 }
+
+/// The fit options of a style (DIMATFIT, DIMTIX, DIMSOXD, DIMTOFL) kept in DXF and DWG.
+#[test]
+fn fit_options_kept() {
+    let mut d = Document::new();
+    let mut st = draftwork_core::DimStyle::iso25("ADATTA");
+    st.fit = 1;
+    st.text_inside = true;
+    st.suppress_outside_arrows = true;
+    st.force_line = false;
+    d.dim_styles.insert(st);
+    let get = |r: &Document| r.dim_styles.get("ADATTA").map(|s| (s.fit, s.text_inside, s.suppress_outside_arrows, s.force_line));
+    let (r, _) = draftwork_dxf::read_bytes(draftwork_dxf::write_string(&d).as_bytes()).unwrap();
+    assert_eq!(get(&r), Some((1, true, true, false)));
+    for v in [DwgVersion::R2000, DwgVersion::R2010, DwgVersion::R2018] {
+        let path = std::env::temp_dir().join(format!("draftwork_fit_{v:?}.dwg"));
+        draftwork_dwg::write_native(&d, &path, v).unwrap();
+        let (r, _, _) = draftwork_dwg::read_file(&path).unwrap();
+        assert_eq!(get(&r), Some((1, true, true, false)), "{v:?}");
+        let _ = std::fs::remove_file(&path);
+    }
+}

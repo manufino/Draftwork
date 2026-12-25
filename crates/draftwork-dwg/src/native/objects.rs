@@ -2089,6 +2089,9 @@ impl<'a> Decoder<'a> {
                     let v = o.d.bs()?;
                     obj.i(code, v as i64); // DIMTOLJ, DIMTZIN, DIMALTZ, DIMALTTZ
                 }
+                o.d.b()?; // DIMUPT
+                let fit = o.d.bs()?;
+                obj.i(289, fit as i64); // DIMATFIT
                 // The text style is the first handle after the common ones.
                 let style = o.href()?;
                 if style != 0 {

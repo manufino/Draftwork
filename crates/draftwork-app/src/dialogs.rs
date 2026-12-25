@@ -2055,6 +2055,27 @@ fn dimstyle_manager(app: &mut DraftworkApp, ui: &mut Ui) {
                         ui.add_enabled_ui(!st.annotative, |ui| ui.label(t!("Overall scale (DIMSCALE)")));
                         ui.add_enabled(!st.annotative, DragValue::new(&mut st.scale).speed(0.05).range(0.0..=1e6).max_decimals(4));
                         ui.end_row();
+                        // What leaves the extension lines first (DIMATFIT), the text kept
+                        // between them (DIMTIX), the arrows outside (DIMSOXD), the line
+                        // between them (DIMTOFL).
+                        ui.label(t!("Move outside first"));
+                        let fits = [(3u8, "Either text or arrows (best fit)"), (1, "Arrows"), (2, "Text"), (0, "Both text and arrows")];
+                        let current = fits.iter().find(|f| f.0 == st.fit).map_or(fits[0].1, |f| f.1);
+                        ComboBox::from_id_salt("dim_fit").selected_text(t!(current)).width(220.0).show_ui(ui, |ui| {
+                            for (v, n) in fits {
+                                ui.selectable_value(&mut st.fit, v, t!(n));
+                            }
+                        });
+                        ui.end_row();
+                        ui.label(t!("Always keep text between ext lines"));
+                        ui.checkbox(&mut st.text_inside, "");
+                        ui.end_row();
+                        ui.label(t!("Suppress arrows if they don't fit inside extension lines"));
+                        ui.checkbox(&mut st.suppress_outside_arrows, "");
+                        ui.end_row();
+                        ui.label(t!("Draw dim line between ext lines"));
+                        ui.checkbox(&mut st.force_line, "");
+                        ui.end_row();
                     }
                     3 => {
                         // Primary units: format, precision, zeros, scale, rounding,

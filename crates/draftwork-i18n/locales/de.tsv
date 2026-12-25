@@ -1651,3 +1651,9 @@ str	Horizontal	Horizontal
 str	Diagonal	Diagonal
 str	Not stacked	Nicht gestapelt
 str	Fraction height scale	Bruchhöhe skalieren
+str	Move outside first	Zuerst nach außen verschieben
+str	Either text or arrows (best fit)	Text oder Pfeile (optimale Anpassung)
+str	Both text and arrows	Text und Pfeile
+str	Always keep text between ext lines	Text immer zwischen Hilfslinien
+str	Suppress arrows if they don't fit inside extension lines	Pfeile unterdrücken, wenn sie nicht zwischen die Hilfslinien passen
+str	Draw dim line between ext lines	Maßlinie zwischen Hilfslinien zeichnen

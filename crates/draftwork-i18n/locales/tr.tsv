@@ -1651,3 +1651,9 @@ str	Horizontal	Yatay
 str	Diagonal	Çapraz
 str	Not stacked	Yığılmamış
 str	Fraction height scale	Kesir yükseklik ölçeği
+str	Move outside first	Önce dışarı taşı
+str	Either text or arrows (best fit)	Metin veya oklar (en uygun)
+str	Both text and arrows	Metin ve oklar
+str	Always keep text between ext lines	Metin her zaman uzatma çizgileri arasında
+str	Suppress arrows if they don't fit inside extension lines	Uzatma çizgileri arasına sığmazsa okları gizle
+str	Draw dim line between ext lines	Uzatma çizgileri arasına ölçü çizgisi çiz

@@ -1651,3 +1651,9 @@ str	Horizontal	Горизонтальный
 str	Diagonal	Диагональный
 str	Not stacked	Без надстройки
 str	Fraction height scale	Масштаб высоты дробей
+str	Move outside first	Сначала выносить наружу
+str	Either text or arrows (best fit)	Текст или стрелки (наилучшее размещение)
+str	Both text and arrows	Текст и стрелки
+str	Always keep text between ext lines	Текст всегда между выносными линиями
+str	Suppress arrows if they don't fit inside extension lines	Подавлять стрелки, если они не помещаются между выносными линиями
+str	Draw dim line between ext lines	Рисовать размерную линию между выносными

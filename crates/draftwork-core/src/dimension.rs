@@ -338,6 +338,16 @@ pub struct DimStyle {
     /// DIMJUST: the text along the dimension line: 0 centered, 1 and 2 next to the first
     /// and second extension line, 3 and 4 over them.
     pub text_just: u8,
+    /// What goes outside the extension lines first when text and arrows do not fit
+    /// between them (DIMATFIT): 0 both, 1 the arrows, 2 the text, 3 the best fit.
+    pub fit: u8,
+    /// The text always between the extension lines (DIMTIX).
+    pub text_inside: bool,
+    /// No arrows outside the extension lines (DIMSOXD).
+    pub suppress_outside_arrows: bool,
+    /// The dimension line drawn between the extension lines also with the arrows
+    /// outside, and inside the circle of radii and diameters (DIMTOFL).
+    pub force_line: bool,
     /// DIMSE1 / DIMSE2: first / second extension line suppressed.
     pub suppress_ext1: bool,
     pub suppress_ext2: bool,
@@ -419,6 +429,10 @@ impl DimStyle {
             text_style: "Standard".into(),
             text_above: true,
             text_just: 0,
+            fit: 3,
+            text_inside: false,
+            suppress_outside_arrows: false,
+            force_line: true,
             suppress_ext1: false,
             suppress_ext2: false,
             tolerance: false,
@@ -559,6 +573,10 @@ impl DimStyle {
             }
             77 => self.text_above = n != 0,
             280 => self.text_just = n.clamp(0, 4) as u8,
+            289 => self.fit = n.clamp(0, 3) as u8,
+            174 => self.text_inside = n != 0,
+            175 => self.suppress_outside_arrows = n != 0,
+            172 => self.force_line = n != 0,
             75 => self.suppress_ext1 = n != 0,
             76 => self.suppress_ext2 = n != 0,
             71 => self.tolerance = n != 0,
@@ -707,6 +725,50 @@ fn closed_filled(tip: Point2, d: Vec2, size: f64) -> Solid {
     let a = base + n * (size / 6.0);
     let b = base - n * (size / 6.0);
     Solid { points: [tip, a, b, b] }
+}
+
+/// Where text and arrows of a linear dimension go (DIMATFIT, DIMTIX), as AutoCAD
+/// places them: the arrows fit between the extension lines with a gap on each side,
+/// the text with a gap; centered text needs both room, text above the line its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fit {
+    arrows_in: bool,
+    text_in: bool,
+}
+
+fn fit_linear(st: &DimStyle, m: f64, width: f64, g: f64, a: f64, along: bool) -> Fit {
+    let eps = 1e-9 * (1.0 + m);
+    let arrows = m > 2.0 * (a + g) + eps;
+    let text = m + eps >= width + 2.0 * g;
+    let both = if along {
+        arrows
+    } else if st.text_above {
+        arrows && text
+    } else {
+        m + eps >= 2.0 * (a + g) + width + 2.0 * g
+    };
+    let fit = |arrows_in, text_in| Fit { arrows_in, text_in };
+    if both {
+        return fit(true, true);
+    }
+    if st.text_inside || along {
+        return fit(false, true);
+    }
+    match st.fit {
+        0 => fit(false, false),
+        1 => fit(false, text),
+        2 => fit(arrows, false),
+        _ if arrows => fit(true, false),
+        _ => fit(false, text),
+    }
+}
+
+/// The text of a radius or diameter for the builder, which takes the side of the
+/// arrow from it: in a small circle AutoCAD keeps the text beyond the center, away
+/// from the arrow on `chord`; it is drawn there again from a point on the arrow side.
+fn text_on_side(center: Point2, chord: Point2, text: Point2) -> Point2 {
+    let dir = chord - center;
+    if dir.length() > 0.0 && (text - center).dot(dir) < 0.0 { center + dir * 1e-9 } else { text }
 }
 
 struct Builder<'a> {
@@ -951,23 +1013,46 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
                     b.ext(p + u * (st.ext_offset * s).min(len), q + u * over);
                 }
             }
+            let fit = fit_linear(st, m, width, g, a, along);
+            let u = if m > 1e-12 { dir / m } else { d };
             let mid = match st.text_just {
                 1 if side => q1 + dir * ((a + 2.0 * g + width / 2.0) / m),
                 2 if side => q2 - dir * ((a + 2.0 * g + width / 2.0) / m),
+                // Outside: beyond the second extension line, after its arrow.
+                _ if !fit.text_in => q2 + u * (if fit.arrows_in || st.suppress_outside_arrows { 0.0 } else { a } + a + g + width / 2.0),
                 _ => q1.midpoint(q2),
             };
-            // Centered text: the dimension line is interrupted around it (when it fits).
+            // Between the extension lines: with the arrows there or forced (DIMTOFL);
+            // centered text inside interrupts it (when it fits).
             let gap = width / 2.0 + g;
-            if !st.text_above && !along && m > 2.0 * gap + 1e-9 {
-                let u = dir / m;
-                b.line(q1, mid - u * gap);
-                b.line(mid + u * gap, q2);
-            } else {
-                b.line(q1, q2);
+            if fit.arrows_in || st.force_line {
+                if fit.text_in && !st.text_above && !along && m > 2.0 * gap + 1e-9 {
+                    b.line(q1, mid - u * gap);
+                    b.line(mid + u * gap, q2);
+                } else {
+                    b.line(q1, q2);
+                }
             }
-            if m > 1e-12 {
+            let outside = m > 1e-12 && !fit.arrows_in && !st.suppress_outside_arrows;
+            if m > 1e-12 && fit.arrows_in {
                 b.arrow(q1, -dir, false);
                 b.arrow(q2, dir, true);
+            } else if outside {
+                // Outside, pointing at the extension lines, a line as long as an arrow
+                // beyond each.
+                b.arrow(q1, dir, false);
+                b.arrow(q2, -dir, true);
+                b.line(q1 - u * a, q1 - u * (2.0 * a));
+            }
+            if !fit.text_in && !along {
+                // The line goes on to the text (under it when the text is above).
+                let from = if outside { q2 + u * a } else { q2 };
+                let to = if st.text_above { mid + u * gap } else { mid - u * gap };
+                if (to - from).dot(u) > 1e-12 {
+                    b.line(from, to);
+                }
+            } else if outside {
+                b.line(q2 + u * a, q2 + u * (2.0 * a));
             }
             if along {
                 let (p, q) = if st.text_just == 3 { (p1, q1) } else { (p2, q2) };
@@ -977,7 +1062,7 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
                 b.text(at, w.angle(), &txt, true);
                 (value, txt, at)
             } else {
-                b.text(mid, angle, &txt, m > 2.0 * gap);
+                b.text(mid, angle, &txt, !fit.text_in || m > 2.0 * gap);
                 (value, txt, mid)
             }
         }
@@ -989,24 +1074,37 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
             let value = if diameter { radius * 2.0 } else { radius };
             let prefix = if diameter { "Ø" } else { "R" };
             let txt = text_override.map(str::to_string).unwrap_or_else(|| format!("{prefix}{}", st.format(value)));
-            let outside = text_point.distance(center) > radius;
-            let far = if diameter { center - dir * radius } else { center };
+            // As AutoCAD draws them: one arrow on the circle, from outside towards the
+            // text beyond it or from inside, the line on to the text (under it when the
+            // text is above); inside a circle, the line at least an arrow long.
+            let (a, g, width) = (st.arrow_size * s, st.text_gap * s, b.text_width(&txt));
+            let gap = width / 2.0 + g;
+            let along = (text_point - center).dot(dir);
+            let outside = along > radius;
+            let far = center - dir * radius;
+            let t = if outside { along } else { along.min(radius - 2.0 * a - gap) };
+            let at = center + dir * t;
+            let end = if st.text_above { t + gap } else { t - gap };
             if outside {
-                // Leader from the circle to the text, arrow pointing at the circle.
-                b.line(far, text_point);
-                b.arrow(on_circle, dir, true);
-                if diameter {
-                    b.arrow(far, -dir, false);
+                b.arrow(on_circle, -dir, true);
+                if end > radius + a {
+                    b.line(center + dir * (radius + a), center + dir * end);
+                }
+                if st.force_line {
+                    // DIMTOFL: the line inside, for a diameter with the other arrow.
+                    b.line(if diameter { far } else { center }, on_circle);
+                    if diameter {
+                        b.arrow(far, dir, false);
+                        b.line(far - dir * a, far - dir * (2.0 * a));
+                    }
                 }
             } else {
-                b.line(far, on_circle);
                 b.arrow(on_circle, dir, true);
-                if diameter {
-                    b.arrow(far, -dir, false);
-                }
+                let from = if st.text_above { t - gap } else { t + gap };
+                b.line(center + dir * from, center + dir * (radius - a));
             }
-            b.text(text_point, dir.angle(), &txt, false);
-            (value, txt, text_point)
+            b.text(at, dir.angle(), &txt, true);
+            (value, txt, at)
         }
         DimGeom::Angular { vertex, a1, a2, arc_point } => {
             let r = vertex.distance(arc_point).max(1e-9);
@@ -1164,11 +1262,12 @@ pub fn geom_of(d: &Dimension) -> Option<DimGeom> {
             DimGeom::Linear { p1: d.def_point2, p2: d.def_point3, line_point: d.definition_point, angle, aligned }
         }
         DimensionType::Radius => {
-            DimGeom::Radius { center: d.definition_point, radius: d.definition_point.distance(d.def_point2), text_point: d.text_mid_point }
+            let c = d.definition_point;
+            DimGeom::Radius { center: c, radius: c.distance(d.def_point2), text_point: text_on_side(c, d.def_point2, d.text_mid_point) }
         }
         DimensionType::Diameter => {
             let c = d.definition_point.midpoint(d.def_point2);
-            DimGeom::Diameter { center: c, radius: c.distance(d.def_point2), text_point: d.text_mid_point }
+            DimGeom::Diameter { center: c, radius: c.distance(d.def_point2), text_point: text_on_side(c, d.def_point2, d.text_mid_point) }
         }
         DimensionType::Angular3Point => {
             let v = d.def_point4;
@@ -1901,6 +2000,80 @@ mod tests {
             _ => None,
         }).fold(0.0, f64::max);
         assert!((top - (20.0 + 2.5 + 5.4)).abs() < 1e-9, "{top}");
+    }
+
+    /// DIMATFIT, DIMTIX, DIMSOXD, DIMTOFL: arrows and text between the extension lines
+    /// or outside them, where AutoCAD puts them for the same widths ("88" 3.6 wide,
+    /// arrows 2.5, gap 0.625: the text needs 4.85, the arrows more than 6.25, both 11.1
+    /// with the text in the line).
+    #[test]
+    fn fit_options() {
+        let mut st = DimStyle::iso25("ISO-25");
+        st.text_above = false;
+        st.force_line = false;
+        let g = |l: f64| DimGeom::Linear { p1: Point2::ZERO, p2: Point2::new(l, 0.0), line_point: Point2::new(0.0, -10.0), angle: 0.0, aligned: false };
+        // (arrows inside, text inside); the text outside is beyond the second line.
+        let place = |st: &DimStyle, l: f64| -> (bool, bool) {
+            let b = build(st, &g(l), Some("88"));
+            let arrows = b.entities.iter().filter_map(|e| match &e.kind {
+                EntityKind::Solid(s) => Some((s.points[0].x + s.points[1].x + s.points[2].x) / 3.0),
+                _ => None,
+            });
+            let inside: Vec<bool> = arrows.map(|x| x > 0.0 && x < l).collect();
+            (inside.iter().all(|i| *i) && !inside.is_empty(), b.text_point.x < l)
+        };
+        let cases = [(4.75, 0), (5.0, 1), (6.25, 1), (6.5, 2), (11.0, 2), (11.25, 3)];
+        // Per DIMATFIT 0..3, what each width gives: 0 all outside, 1 the text inside,
+        // 2 the arrows inside, 3 both.
+        let expect = |fit: u8, k: i32| match (fit, k) {
+            (_, 3) => (true, true),
+            (0, _) | (_, 0) => (false, false),
+            (1, _) => (false, true),
+            (2, 1) => (false, false),
+            (_, 2) => (true, false),
+            _ => (false, true),
+        };
+        for fit in 0..4 {
+            st.fit = fit;
+            for (l, k) in cases {
+                assert_eq!(place(&st, l), expect(fit, k), "fit {fit} width {l}");
+            }
+        }
+        // Text above the line: both inside once the arrows fit.
+        st.text_above = true;
+        st.fit = 3;
+        assert_eq!(place(&st, 6.5), (true, true));
+        assert_eq!(place(&st, 5.0), (false, true));
+        // Outside: beyond the second extension line after its arrow, the line on
+        // under the text; arrows outside with a line an arrow long.
+        let b = build(&st, &g(2.0), Some("88"));
+        assert!(b.text_point.approx_eq(Point2::new(2.0 + 5.0 + 0.625 + 1.8, -10.0), 1e-9), "{:?}", b.text_point);
+        let lines: Vec<(f64, f64)> = b.entities.iter().filter_map(|e| match &e.kind {
+            EntityKind::Line(l) if l.start.y == -10.0 && l.end.y == -10.0 => Some((l.start.x, l.end.x)),
+            _ => None,
+        }).collect();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines.iter().any(|l| (l.0 + 2.5).abs() < 1e-9 && (l.1 + 5.0).abs() < 1e-9) && lines.iter().any(|l| (l.0 - 4.5).abs() < 1e-9 && (l.1 - (2.0 + 5.0 + 1.25 + 3.6)).abs() < 1e-9), "{lines:?}");
+        // DIMTOFL: the line between the extension lines too.
+        st.force_line = true;
+        assert_eq!(build(&st, &g(2.0), Some("88")).entities.iter().filter(|e| matches!(&e.kind, EntityKind::Line(l) if l.start.y == -10.0 && l.end.y == -10.0)).count(), 3);
+        // DIMTIX: the text inside, the arrows out; DIMSOXD: no arrows outside.
+        st.text_above = false;
+        st.text_inside = true;
+        assert_eq!(place(&st, 6.5), (false, true));
+        st.suppress_outside_arrows = true;
+        assert!(!build(&st, &g(6.5), Some("88")).entities.iter().any(|e| matches!(e.kind, EntityKind::Solid(_))));
+        // A radius with the text outside: one arrow from outside, towards the text; in
+        // a small circle the text inside goes back so its line is an arrow long.
+        let st = DimStyle::iso25("ISO-25");
+        let r = build(&st, &DimGeom::Radius { center: Point2::ZERO, radius: 3.0, text_point: Point2::new(1.0, 0.0) }, Some("R3"));
+        assert!(r.text_point.approx_eq(Point2::new(3.0 - 5.0 - 0.625 - 1.8, 0.0), 1e-9), "{:?}", r.text_point);
+        let r = build(&st, &DimGeom::Radius { center: Point2::ZERO, radius: 20.0, text_point: Point2::new(35.0, 0.0) }, None);
+        let tips: Vec<f64> = r.entities.iter().filter_map(|e| match &e.kind {
+            EntityKind::Solid(s) => Some((s.points[1].x + s.points[2].x) / 2.0),
+            _ => None,
+        }).collect();
+        assert_eq!(tips, vec![22.5]);
     }
 
     /// DIMARCSYM: the arc symbol before the text, above it or none; DIMJOGANG: the jog.
