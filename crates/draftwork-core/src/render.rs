@@ -487,7 +487,7 @@ impl Document {
                 }
                 if let Some(m) = &l.text {
                     let shx = self.shx_of(&m.style);
-                    for p in mtext_prims(m) {
+                    for p in self.mtext_prims(m) {
                         match &shx {
                             Some(f) => shx_prims(f, p).into_iter().for_each(|q| push(q, None)),
                             None => push(with_font(p, self.ttf_of(&m.style)), None),
@@ -519,7 +519,7 @@ impl Document {
                     out.push(DrawItem { color: rgb, pattern: None, lineweight_mm: 0.0, prim: Prim::Fill { loops: vec![quad] } });
                 }
                 let mut push = |prim: Prim| out.push(DrawItem { color, pattern: None, lineweight_mm: lineweight.mm(), prim });
-                for p in mtext_prims(m) {
+                for p in self.mtext_prims(m) {
                     match &shx {
                         Some(f) => shx_prims(f, p).into_iter().for_each(&mut push),
                         None => push(with_font(p, self.ttf_of(&m.style))),
@@ -684,6 +684,17 @@ fn text_prim(t: &Text) -> Prim {
         fit_width: None,
         text: crate::text::decode_percent_codes(&t.value),
         font: None,
+    }
+}
+
+impl Document {
+    /// Primitives of a multiline text: laid out with its fractions and heights, or
+    /// line by line.
+    fn mtext_prims(&self, m: &MText) -> Vec<Prim> {
+        match self.mtext_layout(m) {
+            Some(l) => l.texts.iter().map(text_prim).chain(l.bars.iter().map(|b| Prim::Path { pts: b.to_vec(), closed: false, width: 0.0 })).collect(),
+            None => mtext_prims(m),
+        }
     }
 }
 

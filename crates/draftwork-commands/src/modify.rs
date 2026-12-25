@@ -479,6 +479,12 @@ pub fn explode_entity(doc: &Document, e: &Entity) -> Option<Vec<Entity>> {
             block.entities.iter().map(|be| be.transformed(&d.block_transform)).collect()
         }
         EntityKind::MText(m) => {
+            // Fractions and heights: texts and the bars of the fractions, as AutoCAD
+            // explodes them.
+            if let Some(l) = doc.mtext_layout(m) {
+                let texts = l.texts.into_iter().map(|t| Entity::new(t).with_props_of(e));
+                return Some(texts.chain(l.bars.into_iter().map(|[a, b]| Entity::new(Line::new(a, b)).with_props_of(e))).collect());
+            }
             let lines = m.plain_lines();
             let step = m.height * draftwork_core::geometry::MTEXT_LINE_FACTOR * m.line_spacing;
             let down = -Vec2::from_angle(m.rotation).perp();

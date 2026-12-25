@@ -859,6 +859,9 @@ impl Document {
 
     /// Frame of an MTEXT; with an SHX style the lines are measured on the glyphs.
     pub fn mtext_frame(&self, m: &crate::entity::MText) -> crate::geometry::TextFrame {
+        if let Some(l) = self.mtext_layout(m) {
+            return l.frame;
+        }
         let longest = self.shx_of(&m.style).map(|f| m.plain_lines().iter().map(|l| crate::shx::advance(&f, l, m.height, 1.0)).fold(0.0, f64::max));
         crate::geometry::mtext_frame_sized(m, longest)
     }

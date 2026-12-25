@@ -16,6 +16,7 @@ pub mod geometry;
 pub mod group;
 pub mod history;
 pub mod mleader;
+pub mod mtext;
 pub mod dynamic;
 pub mod units;
 pub mod preserve;

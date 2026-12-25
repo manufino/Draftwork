@@ -103,7 +103,7 @@ fn gdt_char(c: char) -> char {
 }
 
 /// Advance of a text in em of Arial (TrueType texts are not measured by the core).
-fn arial_em(text: &str) -> f64 {
+pub(crate) fn arial_em(text: &str) -> f64 {
     text.chars()
         .map(|c| match c {
             '.' | ',' | ':' | ';' | 'i' | 'l' | 'j' | '|' | '!' | '\'' | ' ' => 0.278,
