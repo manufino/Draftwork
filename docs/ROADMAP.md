@@ -268,10 +268,15 @@ and automation.
    polylines, old or new kind) tied to the lines and following them as AutoCAD does,
    in DXF and DWG 2000 to 2018. Missing: associations in layouts, with objects
    inside blocks and of points that are not where their
-   dimension is (reported when the file is opened, lost when saving); per-dimension
-   unit overrides and stacked fractions; FIELD in texts (date, file name, area...).
+   dimension is (reported when the file is opened, lost when saving); stacked
+   fractions; FIELD in texts (date, file name, area...); arrows and colors of the
+   styles and of their overrides (kept, not drawn).
    The text next to or over an extension line (DIMJUST) in the styles and per dimension
    (DIMTEDIT left, right, center), placed as AutoCAD places it, in DXF and DWG.
+   Every override of the style on a single dimension (DIMOVERRIDE: units, precision,
+   suffix, scale factor, rounding, gaps, tolerances, text style...) read, used to
+   draw it as AutoCAD does and kept in DXF and DWG; precision, suffix, scale factor
+   and rounding in the Properties palette.
 5. **Blocks**, in this order:
    1. ✅ Double click on a block, as AutoCAD: block editor, or attribute editor when it
       has attributes.

@@ -441,6 +441,61 @@ impl DimStyle {
     }
 }
 
+impl DimStyle {
+    /// Sets the variable of DXF code `code` (as in a DIMSTYLE table entry or in the
+    /// overrides of a dimension); the variables Draftwork does not use are ignored.
+    pub fn set_code(&mut self, code: i16, v: &DimValue) {
+        let f = v.f();
+        let n = v.i();
+        let text = || match v {
+            DimValue::Text(s) => s.clone(),
+            _ => String::new(),
+        };
+        match code {
+            140 => self.text_height = f,
+            41 => self.arrow_size = f,
+            42 => self.ext_offset = f,
+            43 => self.baseline_spacing = f,
+            44 => self.ext_extend = f,
+            147 => self.text_gap = f,
+            40 => self.scale = f,
+            271 => self.decimals = n.clamp(0, 8) as usize,
+            278 => {
+                if let Some(c) = char::from_u32(n as u32) {
+                    self.decimal_separator = c;
+                }
+            }
+            77 => self.text_above = n != 0,
+            280 => self.text_just = n.clamp(0, 4) as u8,
+            75 => self.suppress_ext1 = n != 0,
+            76 => self.suppress_ext2 = n != 0,
+            71 => self.tolerance = n != 0,
+            47 => self.tol_plus = f,
+            48 => self.tol_minus = f,
+            72 => self.limits = n != 0,
+            272 => self.tol_decimals = n.clamp(0, 8) as usize,
+            146 => self.tol_height = f,
+            277 => self.unit = LinearUnit::from_code(n),
+            276 => self.fraction_format = n,
+            78 => self.zero_suppression = n.clamp(0, 15) as u8,
+            144 => self.linear_factor = f,
+            45 => self.round_off = f,
+            275 => self.angle_unit = AngleUnit::from_code(n),
+            179 => self.angle_decimals = (n >= 0).then_some(n.min(8) as usize),
+            170 => self.alt_units = n != 0,
+            143 => self.alt_factor = f,
+            171 => self.alt_decimals = n.clamp(0, 8) as usize,
+            273 => self.alt_unit = LinearUnit::from_code(n),
+            285 => self.alt_zero_suppression = n.clamp(0, 15) as u8,
+            148 => self.alt_round_off = f,
+            3 => self.suffix = text(),
+            4 => self.alt_suffix = text(),
+            340 if !text().is_empty() => self.text_style = text(),
+            _ => {}
+        }
+    }
+}
+
 impl Named for DimStyle {
     fn name(&self) -> &str {
         &self.name
@@ -983,7 +1038,10 @@ impl Document {
         if st.annotative {
             st.scale = self.header.annotation_scale.max(1e-9);
         }
-        let o = d.overrides;
+        let o = &d.overrides;
+        for (code, v) in &o.other {
+            st.set_code(*code, v);
+        }
         if let Some(v) = o.text_height {
             st.text_height = v;
         }

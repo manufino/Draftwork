@@ -104,6 +104,14 @@ pub fn read_bytes_with(bytes: &[u8], vertices: HashMap<String, Vec<PolyVertex>>)
         .filter_map(|r| Some((r.s(5)?.trim().to_uppercase(), decode_unicode_escapes(&r.s(2)?))))
         .collect();
     let mleader_styles = mleader_styles(&pairs, &mut report);
+    // The names of what the overrides of the dimensions refer to by handle.
+    if pairs.iter().any(|p| p.code == 1005) {
+        for r in split_records(&pairs).iter().filter(|r| matches!(r.kind.as_str(), "STYLE" | "BLOCK_RECORD" | "LTYPE")) {
+            if let (Some(h), Some(n)) = (r.s(5), r.s(2)) {
+                report.names.entry(h.trim().to_uppercase()).or_insert_with(|| decode_unicode_escapes(&n));
+            }
+        }
+    }
     let groups = read_groups(&pairs);
     let assocs = read_associations(&pairs);
     let breaks = read_breaks(&pairs);
@@ -878,6 +886,21 @@ fn read_entity_list(pairs: &[Pair], report: &mut ImportReport, in_block: bool) -
         };
         match kind {
             Some(mut k) => {
+                // Overrides that name a text style, a block or a linetype by handle: by
+                // name, or dropped when the handle is not in the file.
+                if let EntityKind::Dimension(d) = &mut k {
+                    use draftwork_core::entity::DimValue;
+                    d.overrides.other.retain_mut(|(_, v)| match v {
+                        DimValue::Handle(h) => match report.names.get(h.as_str()) {
+                            Some(n) => {
+                                *v = DimValue::Text(n.clone());
+                                true
+                            }
+                            None => false,
+                        },
+                        _ => true,
+                    });
+                }
                 let link = (rec.s(5).map(|h| h.trim().to_uppercase()), rec.s(340).filter(|_| rec.kind == "LEADER").map(|h| h.trim().to_uppercase()));
                 let mut clip = None;
                 if let EntityKind::Viewport(v) = &mut k {
@@ -1523,7 +1546,16 @@ fn dim_overrides(rec: &Rec) -> draftwork_core::entity::DimOverrides {
             41 => o.arrow_size = Some(value.f()),
             140 => o.text_height = Some(value.f()),
             280 => o.text_just = Some(value.i().clamp(0, 4) as u8),
-            _ => {}
+            c => {
+                use draftwork_core::entity::DimValue;
+                let v = match value.code {
+                    1070 | 1071 => DimValue::Int(value.i()),
+                    1040 => DimValue::Real(value.f()),
+                    1005 => DimValue::Handle(value.value.trim().to_uppercase()),
+                    _ => DimValue::Text(decode_unicode_escapes(&value.value)),
+                };
+                o.set(c as i16, Some(v));
+            }
         }
     }
     o

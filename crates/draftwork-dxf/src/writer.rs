@@ -1602,15 +1602,48 @@ fn write_entity_at(w: &mut W, e: &Entity, owner: u64) {
                 w.pair(1001, "ACAD");
                 w.pair(1000, "DSTYLE");
                 w.pair(1002, "{");
-                for (code, v) in [(40, d.overrides.scale), (41, d.overrides.arrow_size), (140, d.overrides.text_height)] {
+                use draftwork_core::entity::DimValue;
+                let o = &d.overrides;
+                let mut list: Vec<(i16, DimValue)> = o.other.clone();
+                for (code, v) in [(40, o.scale), (41, o.arrow_size), (140, o.text_height)] {
                     if let Some(v) = v {
-                        w.pair(1070, code);
-                        w.f(1040, v);
+                        list.push((code, DimValue::Real(v)));
                     }
                 }
-                if let Some(v) = d.overrides.text_just {
-                    w.pair(1070, 280);
-                    w.pair(1070, v);
+                if let Some(v) = o.text_just {
+                    list.push((280, DimValue::Int(v as i64)));
+                }
+                // In the order of their codes, as AutoCAD writes them.
+                list.sort_by_key(|x| x.0);
+                for (code, v) in list {
+                    let by_name = match code {
+                        340 => Some(&w.style_handles),
+                        341..=344 => Some(&w.block_handles),
+                        345..=347 => Some(&w.ltype_handles),
+                        _ => None,
+                    };
+                    match (v, by_name) {
+                        (DimValue::Text(n), Some(map)) => {
+                            // What it names is gone: the style value.
+                            if let Some(h) = map.get(&n.to_uppercase()).copied() {
+                                w.pair(1070, code);
+                                w.h(1005, h);
+                            }
+                        }
+                        (DimValue::Int(v), _) => {
+                            w.pair(1070, code);
+                            w.pair(1070, v);
+                        }
+                        (DimValue::Real(v), _) => {
+                            w.pair(1070, code);
+                            w.f(1040, v);
+                        }
+                        (DimValue::Text(t), None) => {
+                            w.pair(1070, code);
+                            w.s(1000, &t);
+                        }
+                        (DimValue::Handle(_), _) => {}
+                    }
                 }
                 w.pair(1002, "}");
             }

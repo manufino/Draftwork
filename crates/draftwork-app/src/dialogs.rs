@@ -621,7 +621,52 @@ fn dimension_editor(ui: &mut Ui, d: &mut draftwork_core::Dimension, styles: &[St
         row(ui, "Overall scale", &mut d.overrides.scale, base.scale);
         row(ui, "Text height", &mut d.overrides.text_height, base.text_height);
         row(ui, "Arrow size", &mut d.overrides.arrow_size, base.arrow_size);
+        // Units (DIMDEC, DIMPOST, DIMLFAC, DIMRND), as AutoCAD keeps them.
+        use draftwork_core::entity::DimValue;
+        ch |= override_row(ui, "Precision", &mut d.overrides, 271, DimValue::Int(base.decimals as i64));
+        ch |= override_row(ui, "Measurement scale factor", &mut d.overrides, 144, DimValue::Real(base.linear_factor));
+        ch |= override_row(ui, "Round distances to", &mut d.overrides, 45, DimValue::Real(base.round_off));
+        ch |= override_row(ui, "Suffix", &mut d.overrides, 3, DimValue::Text(base.suffix.clone()));
     });
+    ch
+}
+
+/// A row of a dimension variable that can be overridden (by its DXF code): the style
+/// value, or the override highlighted with a reset button.
+fn override_row(ui: &mut Ui, label: &str, o: &mut draftwork_core::entity::DimOverrides, code: i16, style: draftwork_core::entity::DimValue) -> bool {
+    use draftwork_core::entity::DimValue;
+    let mut ch = false;
+    ui.label(t!(label));
+    ui.horizontal(|ui| {
+        let set = o.get(code).is_some();
+        let mut v = o.get(code).cloned().unwrap_or(style.clone());
+        let changed = match &mut v {
+            DimValue::Int(n) => {
+                let dv = DragValue::new(n).speed(0.1).range(0..=8);
+                ui.add(if set { dv.prefix("● ") } else { dv }).on_hover_text(t!("● = override of the dimension style")).changed()
+            }
+            DimValue::Real(f) => {
+                let dv = DragValue::new(f).speed(0.05).max_decimals(6).range(0.0..=1e9);
+                ui.add(if set { dv.prefix("● ") } else { dv }).on_hover_text(t!("● = override of the dimension style")).changed()
+            }
+            DimValue::Text(s) => {
+                if set {
+                    ui.label("●");
+                }
+                ui.add(egui::TextEdit::singleline(s).desired_width(110.0)).on_hover_text(t!("● = override of the dimension style")).changed()
+            }
+            DimValue::Handle(_) => false,
+        };
+        if changed {
+            o.set(code, Some(v));
+            ch = true;
+        }
+        if set && ui.small_button("↺").on_hover_text(t!("Use the style value")).clicked() {
+            o.set(code, None);
+            ch = true;
+        }
+    });
+    ui.end_row();
     ch
 }
 

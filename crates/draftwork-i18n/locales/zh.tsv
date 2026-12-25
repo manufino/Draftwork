@@ -1627,3 +1627,4 @@ str	At ext line 1	第一条尺寸界线
 str	At ext line 2	第二条尺寸界线
 str	Over ext line 1	第一条尺寸界线上方
 str	Over ext line 2	第二条尺寸界线上方
+str	Round distances to	距离舍入到

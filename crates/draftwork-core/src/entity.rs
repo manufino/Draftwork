@@ -838,8 +838,37 @@ pub enum DimBreak {
     Manual(Point2, Point2),
 }
 
+/// A value of a dimension style variable.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DimValue {
+    Int(i64),
+    Real(f64),
+    /// Text, or the name of what a handle refers to (text style, arrow block, linetype).
+    Text(String),
+    /// A handle as read from a file, until it is named.
+    Handle(String),
+}
+
+impl DimValue {
+    pub fn f(&self) -> f64 {
+        match self {
+            DimValue::Int(v) => *v as f64,
+            DimValue::Real(v) => *v,
+            _ => 0.0,
+        }
+    }
+
+    pub fn i(&self) -> i64 {
+        match self {
+            DimValue::Int(v) => *v,
+            DimValue::Real(v) => *v as i64,
+            _ => 0,
+        }
+    }
+}
+
 /// Per-dimension overrides of the dimension style; `None` uses the style value.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct DimOverrides {
     /// DIMTXT
     pub text_height: Option<f64>,
@@ -849,11 +878,28 @@ pub struct DimOverrides {
     pub scale: Option<f64>,
     /// DIMJUST (DIMTEDIT left, right, center)
     pub text_just: Option<u8>,
+    /// The other variables, by their DXF code, as AutoCAD lists them (DSTYLE xdata):
+    /// units, precision, suffix, gaps, tolerances, arrows, colors...
+    pub other: Vec<(i16, DimValue)>,
 }
 
 impl DimOverrides {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// The value of the variable of DXF code `code`, when overridden.
+    pub fn get(&self, code: i16) -> Option<&DimValue> {
+        self.other.iter().find(|o| o.0 == code).map(|o| &o.1)
+    }
+
+    /// Overrides the variable of DXF code `code` (`None`: the style value again).
+    pub fn set(&mut self, code: i16, value: Option<DimValue>) {
+        self.other.retain(|o| o.0 != code);
+        if let Some(v) = value {
+            self.other.push((code, v));
+            self.other.sort_by_key(|o| o.0);
+        }
     }
 }
 
