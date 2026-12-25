@@ -1628,3 +1628,21 @@ str	At ext line 2	Przy linii pomocniczej 2
 str	Over ext line 1	Nad linią pomocniczą 1
 str	Over ext line 2	Nad linią pomocniczą 2
 str	Round distances to	Zaokrąglaj odległości do
+str	Closed blank	Zamknięta pusta
+str	Architectural tick	Kreska architektoniczna
+str	Origin indicator	Wskaźnik początku
+str	Origin indicator 2	Wskaźnik początku 2
+str	Right angle	Kąt prosty
+str	Open 30	Otwarta 30
+str	Dot small	Mała kropka
+str	Dot blank	Pusta kropka
+str	Dot small blank	Mała pusta kropka
+str	Box	Kwadrat
+str	Box filled	Kwadrat wypełniony
+str	Datum triangle	Trójkąt bazowy
+str	Datum triangle filled	Trójkąt bazowy wypełniony
+str	Integral	Całka
+str	Extension line color	Kolor linii pomocniczych
+str	First arrowhead	Pierwszy grot
+str	Second arrowhead	Drugi grot
+str	Leader arrowhead	Grot odnośnika

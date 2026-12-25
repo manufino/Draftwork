@@ -1628,3 +1628,21 @@ str	At ext line 2	У выносной линии 2
 str	Over ext line 1	Над выносной линией 1
 str	Over ext line 2	Над выносной линией 2
 str	Round distances to	Округлять расстояния до
+str	Closed blank	Замкнутая пустая
+str	Architectural tick	Архитектурная засечка
+str	Origin indicator	Указатель начала
+str	Origin indicator 2	Указатель начала 2
+str	Right angle	Прямой угол
+str	Open 30	Открытая 30
+str	Dot small	Малая точка
+str	Dot blank	Пустая точка
+str	Dot small blank	Малая пустая точка
+str	Box	Квадрат
+str	Box filled	Заполненный квадрат
+str	Datum triangle	Базовый треугольник
+str	Datum triangle filled	Заполненный базовый треугольник
+str	Integral	Интеграл
+str	Extension line color	Цвет выносных линий
+str	First arrowhead	Первая стрелка
+str	Second arrowhead	Вторая стрелка
+str	Leader arrowhead	Стрелка выноски

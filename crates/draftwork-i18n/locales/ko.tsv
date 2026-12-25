@@ -1628,3 +1628,21 @@ str	At ext line 2	치수보조선 2에
 str	Over ext line 1	치수보조선 1 위
 str	Over ext line 2	치수보조선 2 위
 str	Round distances to	거리 반올림
+str	Closed blank	닫고 비움
+str	Architectural tick	건축 눈금
+str	Origin indicator	원점 표시기
+str	Origin indicator 2	원점 표시기 2
+str	Right angle	직각
+str	Open 30	열기 30
+str	Dot small	작은 점
+str	Dot blank	빈 점
+str	Dot small blank	작은 빈 점
+str	Box	상자
+str	Box filled	채워진 상자
+str	Datum triangle	기준 삼각형
+str	Datum triangle filled	채워진 기준 삼각형
+str	Integral	적분
+str	Extension line color	치수보조선 색상
+str	First arrowhead	첫 번째 화살촉
+str	Second arrowhead	두 번째 화살촉
+str	Leader arrowhead	지시선 화살촉

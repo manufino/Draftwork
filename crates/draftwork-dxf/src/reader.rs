@@ -658,6 +658,12 @@ fn read_color(rec: &Rec, code_aci: i32) -> Color {
 fn read_tables(pairs: &[Pair], doc: &mut Document, records: &mut HashMap<String, String>) {
     // Text style handle -> name (DIMSTYLE code 340 refers to the text style).
     let mut style_handles: HashMap<String, String> = HashMap::new();
+    // Block record handle -> name (the arrowheads of the DIMSTYLEs, listed after them).
+    let block_names: HashMap<String, String> = split_records(pairs)
+        .iter()
+        .filter(|r| r.kind == "BLOCK_RECORD")
+        .filter_map(|r| Some((r.s(5)?.trim().to_uppercase(), decode_unicode_escapes(&r.s(2)?))))
+        .collect();
     for rec in split_records(pairs) {
         match rec.kind.as_str() {
             "BLOCK_RECORD" => {
@@ -728,6 +734,27 @@ fn read_tables(pairs: &[Pair], doc: &mut Document, records: &mut HashMap<String,
                 d.alt_unit = draftwork_core::LinearUnit::from_code(rec.i(273).unwrap_or(2));
                 d.alt_zero_suppression = rec.i(285).unwrap_or(0).clamp(0, 15) as u8;
                 d.alt_round_off = rec.fd(148, 0.0);
+                // Arrowheads: blocks by handle (by name before AutoCAD 2000), and colors.
+                let arrow = |handle: i32, name: i32| {
+                    let n = rec.s(handle).and_then(|h| block_names.get(&h.trim().to_uppercase()).cloned()).or_else(|| rec.s(name).map(|n| decode_unicode_escapes(&n)));
+                    n.map(|n| draftwork_core::arrow_name(&n)).unwrap_or_default()
+                };
+                if rec.i(173).unwrap_or(0) != 0 {
+                    d.arrow1 = arrow(343, 6);
+                    d.arrow2 = arrow(344, 7);
+                } else {
+                    d.arrow1 = arrow(342, 5);
+                    d.arrow2 = d.arrow1.clone();
+                }
+                d.leader_arrow = arrow(341, -1);
+                let color = |c: i32| match rec.i(c).unwrap_or(0) {
+                    0 => Color::ByBlock,
+                    256 => Color::ByLayer,
+                    n => Color::Aci(n.clamp(1, 255) as u8),
+                };
+                d.line_color = color(176);
+                d.ext_color = color(177);
+                d.text_color = color(178);
                 d.suffix = decode_unicode_escapes(&rec.s(3).unwrap_or_default());
                 d.alt_suffix = decode_unicode_escapes(&rec.s(4).unwrap_or_default());
                 if let Some(name) = rec.s(340).and_then(|h| style_handles.get(&h.trim().to_uppercase()).cloned()) {

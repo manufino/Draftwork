@@ -1628,3 +1628,21 @@ str	At ext line 2	An Hilfslinie 2
 str	Over ext line 1	Über Hilfslinie 1
 str	Over ext line 2	Über Hilfslinie 2
 str	Round distances to	Abstände runden auf
+str	Closed blank	Geschlossen leer
+str	Architectural tick	Architekturstrich
+str	Origin indicator	Ursprungsanzeige
+str	Origin indicator 2	Ursprungsanzeige 2
+str	Right angle	Rechter Winkel
+str	Open 30	Offen 30
+str	Dot small	Kleiner Punkt
+str	Dot blank	Punkt leer
+str	Dot small blank	Kleiner Punkt leer
+str	Box	Kästchen
+str	Box filled	Kästchen gefüllt
+str	Datum triangle	Bezugsdreieck
+str	Datum triangle filled	Bezugsdreieck gefüllt
+str	Integral	Integral
+str	Extension line color	Farbe der Hilfslinien
+str	First arrowhead	Erste Pfeilspitze
+str	Second arrowhead	Zweite Pfeilspitze
+str	Leader arrowhead	Führungslinien-Pfeilspitze

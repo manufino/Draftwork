@@ -1961,13 +1961,28 @@ fn dimstyle_manager(app: &mut DraftworkApp, ui: &mut Ui) {
                             ui.checkbox(&mut st.suppress_ext2, t!("2nd"));
                         });
                         ui.end_row();
-                        ui.label(t!("Arrowheads"));
-                        ComboBox::from_id_salt("dim_arrow").selected_text(st.arrow.label()).show_ui(ui, |ui| {
-                            for a in draftwork_core::ArrowKind::ALL {
-                                ui.selectable_value(&mut st.arrow, a, a.label());
-                            }
-                        });
+                        ui.label(t!("Extension line color"));
+                        ui.push_id("dimextcol", |ui| color_picker(ui, &mut st.ext_color, true));
                         ui.end_row();
+                        // Arrowheads (DIMBLK1, DIMBLK2, DIMLDRBLK): the second follows the
+                        // first while they are the same, as in AutoCAD.
+                        let arrow_combo = |ui: &mut Ui, id: &str, label: &str, v: &mut String| -> bool {
+                            ui.label(t!(label));
+                            let mut ch = false;
+                            ComboBox::from_id_salt(id).selected_text(draftwork_core::arrow_label(v)).width(180.0).show_ui(ui, |ui| {
+                                for (name, _) in draftwork_core::ARROWS {
+                                    ch |= ui.selectable_value(v, name.to_string(), draftwork_core::arrow_label(name)).changed();
+                                }
+                            });
+                            ui.end_row();
+                            ch
+                        };
+                        let same = st.arrow1 == st.arrow2;
+                        if arrow_combo(ui, "dim_arrow1", "First arrowhead", &mut st.arrow1) && same {
+                            st.arrow2 = st.arrow1.clone();
+                        }
+                        arrow_combo(ui, "dim_arrow2", "Second arrowhead", &mut st.arrow2);
+                        arrow_combo(ui, "dim_arrowl", "Leader arrowhead", &mut st.leader_arrow);
                         num(ui, "Arrow size", &mut st.arrow_size);
                         // Arc length symbol (DIMARCSYM) and jog angle (DIMJOGANG).
                         ui.label(t!("Arc length symbol"));

@@ -190,8 +190,9 @@ pub fn dimstyle(r: &Rec, full: &Rec, ctx: &Ctx) -> Vec<u8> {
     d.b(false);
     let txsty = if r.has(340) { r.h(340) } else { ctx.style("Standard") };
     o.h.h(5, txsty);
-    for _ in 0..4 {
-        o.h.h(5, 0); // arrow blocks: default
+    // Arrowheads: DIMLDRBLK, DIMBLK, DIMBLK1, DIMBLK2 (none: closed filled).
+    for code in [341, 342, 343, 344] {
+        o.h.h(5, if r.has(code) { r.h(code) } else { 0 });
     }
     if r2007() {
         for _ in 0..3 {

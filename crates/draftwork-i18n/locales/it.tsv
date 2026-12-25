@@ -1859,3 +1859,21 @@ str	Over ext line 2	Sopra linea est. 2
 kw	Left	Sinistra	S
 kw	Right	Destra	D
 str	Round distances to	Arrotonda distanze a
+str	Closed blank	Chiusa vuota
+str	Architectural tick	Tratto architettonico
+str	Origin indicator	Indicatore origine
+str	Origin indicator 2	Indicatore origine 2
+str	Right angle	Angolo retto
+str	Open 30	Aperta 30
+str	Dot small	Punto piccolo
+str	Dot blank	Punto vuoto
+str	Dot small blank	Punto piccolo vuoto
+str	Box	Riquadro
+str	Box filled	Riquadro pieno
+str	Datum triangle	Triangolo di riferimento
+str	Datum triangle filled	Triangolo di riferimento pieno
+str	Integral	Integrale
+str	Extension line color	Colore linee di estensione
+str	First arrowhead	Prima freccia
+str	Second arrowhead	Seconda freccia
+str	Leader arrowhead	Freccia della direttrice

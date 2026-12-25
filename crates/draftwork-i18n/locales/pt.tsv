@@ -1628,3 +1628,21 @@ str	At ext line 2	Na linha de ext. 2
 str	Over ext line 1	Sobre a linha de ext. 1
 str	Over ext line 2	Sobre a linha de ext. 2
 str	Round distances to	Arredondar distâncias para
+str	Closed blank	Fechada vazia
+str	Architectural tick	Traço arquitetônico
+str	Origin indicator	Indicador de origem
+str	Origin indicator 2	Indicador de origem 2
+str	Right angle	Ângulo reto
+str	Open 30	Aberta 30
+str	Dot small	Ponto pequeno
+str	Dot blank	Ponto vazio
+str	Dot small blank	Ponto pequeno vazio
+str	Box	Quadrado
+str	Box filled	Quadrado preenchido
+str	Datum triangle	Triângulo de referência
+str	Datum triangle filled	Triângulo de referência preenchido
+str	Integral	Integral
+str	Extension line color	Cor das linhas de extensão
+str	First arrowhead	Primeira seta
+str	Second arrowhead	Segunda seta
+str	Leader arrowhead	Seta da linha de chamada

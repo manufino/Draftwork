@@ -1628,3 +1628,21 @@ str	At ext line 2	En línea de ext. 2
 str	Over ext line 1	Sobre línea de ext. 1
 str	Over ext line 2	Sobre línea de ext. 2
 str	Round distances to	Redondear distancias a
+str	Closed blank	Cerrada vacía
+str	Architectural tick	Marca arquitectónica
+str	Origin indicator	Indicador de origen
+str	Origin indicator 2	Indicador de origen 2
+str	Right angle	Ángulo recto
+str	Open 30	Abierta 30
+str	Dot small	Punto pequeño
+str	Dot blank	Punto vacío
+str	Dot small blank	Punto pequeño vacío
+str	Box	Cuadro
+str	Box filled	Cuadro relleno
+str	Datum triangle	Triángulo de referencia
+str	Datum triangle filled	Triángulo de referencia relleno
+str	Integral	Integral
+str	Extension line color	Color de líneas de extensión
+str	First arrowhead	Primera flecha
+str	Second arrowhead	Segunda flecha
+str	Leader arrowhead	Flecha de directriz

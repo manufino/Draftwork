@@ -1628,3 +1628,21 @@ str	At ext line 2	第二条尺寸界线
 str	Over ext line 1	第一条尺寸界线上方
 str	Over ext line 2	第二条尺寸界线上方
 str	Round distances to	距离舍入到
+str	Closed blank	空心闭合
+str	Architectural tick	建筑标记
+str	Origin indicator	原点标记
+str	Origin indicator 2	原点标记 2
+str	Right angle	直角
+str	Open 30	30度角
+str	Dot small	小点
+str	Dot blank	空心点
+str	Dot small blank	空心小点
+str	Box	方框
+str	Box filled	实心方框
+str	Datum triangle	基准三角形
+str	Datum triangle filled	实心基准三角形
+str	Integral	积分
+str	Extension line color	尺寸界线颜色
+str	First arrowhead	第一个箭头
+str	Second arrowhead	第二个箭头
+str	Leader arrowhead	引线箭头

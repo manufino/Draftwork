@@ -31,7 +31,7 @@ pub mod xref;
 
 pub use assoc::{DimRef, PointRef};
 pub use color::{Color, Rgb};
-pub use dimension::{AngleUnit, ArrowKind, DimGeom, DimStyle, LinearUnit};
+pub use dimension::{ARROWS, AngleUnit, DimGeom, DimStyle, LinearUnit, arrow_label, arrow_name};
 pub use document::{Block, Document, Header};
 pub use entity::*;
 pub use geometry::SnapKind;

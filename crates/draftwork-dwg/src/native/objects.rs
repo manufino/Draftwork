@@ -2071,11 +2071,13 @@ impl<'a> Decoder<'a> {
                 obj.i(170, alt as i64);
                 let altd = o.d.bs()?;
                 obj.i(171, altd as i64);
-                for _ in 0..4 {
-                    o.d.b()?; // DIMTOFL, DIMSAH, DIMTIX, DIMSOXD
+                for code in [172, 173, 174, 175] {
+                    let v = o.d.b()?;
+                    obj.i(code, v as i64); // DIMTOFL, DIMSAH, DIMTIX, DIMSOXD
                 }
-                for _ in 0..3 {
-                    o.cmc()?; // DIMCLRD, DIMCLRE, DIMCLRT
+                for code in [176, 177, 178] {
+                    let c = o.cmc()?;
+                    obj.i(code, c.index as i64); // DIMCLRD, DIMCLRE, DIMCLRT
                 }
                 for code in [179, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280] {
                     let v = o.d.bs()?;
@@ -2091,6 +2093,14 @@ impl<'a> Decoder<'a> {
                 let style = o.href()?;
                 if style != 0 {
                     obj.push(340, V::H(style));
+                }
+                // The arrowheads: DIMLDRBLK, DIMBLK, DIMBLK1, DIMBLK2 (blocks).
+                for code in [341, 342, 343, 344] {
+                    if let Ok(h) = o.href()
+                        && h != 0
+                    {
+                        obj.push(code, V::H(h));
+                    }
                 }
             }
             "LTYPE" => {

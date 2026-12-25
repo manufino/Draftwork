@@ -1628,3 +1628,21 @@ str	At ext line 2	Sur ligne d'attache 2
 str	Over ext line 1	Au-dessus de la ligne d'attache 1
 str	Over ext line 2	Au-dessus de la ligne d'attache 2
 str	Round distances to	Arrondir les distances à
+str	Closed blank	Fermée vide
+str	Architectural tick	Barre architecturale
+str	Origin indicator	Indicateur d'origine
+str	Origin indicator 2	Indicateur d'origine 2
+str	Right angle	Angle droit
+str	Open 30	Ouverte 30
+str	Dot small	Petit point
+str	Dot blank	Point vide
+str	Dot small blank	Petit point vide
+str	Box	Carré
+str	Box filled	Carré plein
+str	Datum triangle	Triangle de référence
+str	Datum triangle filled	Triangle de référence plein
+str	Integral	Intégrale
+str	Extension line color	Couleur des lignes d'attache
+str	First arrowhead	Première flèche
+str	Second arrowhead	Deuxième flèche
+str	Leader arrowhead	Flèche de ligne de repère

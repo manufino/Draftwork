@@ -328,6 +328,17 @@ pub struct Written {
 }
 
 fn write(doc: &Document, mut w: W) -> W {
+    // The blocks of the arrowheads the dimension styles use, as AutoCAD adds them.
+    let missing = doc.missing_arrow_blocks();
+    let with_arrows;
+    let doc = if missing.is_empty() {
+        doc
+    } else {
+        let mut d = doc.clone();
+        d.insert_blocks(missing);
+        with_arrows = d;
+        &with_arrows
+    };
     w.preserved = doc.preserved.clone();
     let doc = &*doc.without_xref_contents();
     let doc = &*doc.with_baked_dimensions();
@@ -1087,6 +1098,34 @@ fn write_tables(w: &mut W, doc: &Document, block_records: &[(String, u64)], layo
             if let Some((_, sh)) = style_handles.iter().find(|(n, _)| *n == d.text_style.to_uppercase()) {
                 w.h(340, *sh);
             }
+            // Arrowheads (blocks; none for the closed filled one) and colors.
+            let block = |n: &str| (!n.is_empty()).then(|| w.block_handles.get(&n.to_uppercase()).copied()).flatten();
+            let (b1, b2, bl) = (block(&d.arrow1), block(&d.arrow2), block(&d.leader_arrow));
+            let separate = d.arrow1 != d.arrow2;
+            w.pair(173, if separate { 1 } else { 0 });
+            if let Some(h) = bl {
+                w.h(341, h);
+            }
+            if let Some(h) = b1 {
+                w.h(342, h);
+            }
+            if separate {
+                if let Some(h) = b1 {
+                    w.h(343, h);
+                }
+                if let Some(h) = b2 {
+                    w.h(344, h);
+                }
+            }
+            let aci = |c: Color| match c {
+                Color::ByBlock => 0,
+                Color::ByLayer => 256,
+                Color::Aci(a) => a as i32,
+                Color::True(rgb) => draftwork_core::color::rgb_to_nearest_aci(rgb) as i32,
+            };
+            w.pair(176, aci(d.line_color));
+            w.pair(177, aci(d.ext_color));
+            w.pair(178, aci(d.text_color));
             if d.annotative {
                 // Same xdata AutoCAD uses for annotative styles.
                 w.pair(1001, "AcadAnnotative");

@@ -1628,3 +1628,21 @@ str	At ext line 2	विस्तार रेखा 2 पर
 str	Over ext line 1	विस्तार रेखा 1 के ऊपर
 str	Over ext line 2	विस्तार रेखा 2 के ऊपर
 str	Round distances to	दूरियों को पूर्णांकित करें
+str	Closed blank	बंद खाली
+str	Architectural tick	वास्तु टिक
+str	Origin indicator	मूल संकेतक
+str	Origin indicator 2	मूल संकेतक 2
+str	Right angle	समकोण
+str	Open 30	खुला 30
+str	Dot small	छोटा बिंदु
+str	Dot blank	खाली बिंदु
+str	Dot small blank	छोटा खाली बिंदु
+str	Box	बॉक्स
+str	Box filled	भरा बॉक्स
+str	Datum triangle	डेटम त्रिभुज
+str	Datum triangle filled	भरा डेटम त्रिभुज
+str	Integral	समाकल
+str	Extension line color	विस्तार रेखा का रंग
+str	First arrowhead	पहला तीरशीर्ष
+str	Second arrowhead	दूसरा तीरशीर्ष
+str	Leader arrowhead	लीडर तीरशीर्ष

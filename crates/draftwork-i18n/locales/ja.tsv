@@ -1628,3 +1628,21 @@ str	At ext line 2	補助線 2 に
 str	Over ext line 1	補助線 1 の上
 str	Over ext line 2	補助線 2 の上
 str	Round distances to	距離の丸め
+str	Closed blank	中抜き閉じ矢印
+str	Architectural tick	建築用斜線
+str	Origin indicator	原点表示
+str	Origin indicator 2	原点表示 2
+str	Right angle	直角
+str	Open 30	開いた矢印 30
+str	Dot small	小さい点
+str	Dot blank	中抜き点
+str	Dot small blank	小さい中抜き点
+str	Box	四角
+str	Box filled	塗り潰し四角
+str	Datum triangle	データム三角
+str	Datum triangle filled	塗り潰しデータム三角
+str	Integral	積分
+str	Extension line color	補助線の色
+str	First arrowhead	1 番目の矢印
+str	Second arrowhead	2 番目の矢印
+str	Leader arrowhead	引出線の矢印

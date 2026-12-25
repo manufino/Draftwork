@@ -269,14 +269,17 @@ and automation.
    in DXF and DWG 2000 to 2018. Missing: associations in layouts, with objects
    inside blocks and of points that are not where their
    dimension is (reported when the file is opened, lost when saving); stacked
-   fractions; FIELD in texts (date, file name, area...); arrows and colors of the
-   styles and of their overrides (kept, not drawn).
+   fractions; FIELD in texts (date, file name, area...); arrowheads that are blocks
+   of the drawing (drawn closed filled, kept).
    The text next to or over an extension line (DIMJUST) in the styles and per dimension
    (DIMTEDIT left, right, center), placed as AutoCAD places it, in DXF and DWG.
    Every override of the style on a single dimension (DIMOVERRIDE: units, precision,
    suffix, scale factor, rounding, gaps, tolerances, text style...) read, used to
    draw it as AutoCAD does and kept in DXF and DWG; precision, suffix, scale factor
-   and rounding in the Properties palette.
+   and rounding in the Properties palette. The 20 arrowheads of AutoCAD (first,
+   second, leader) and the colors of dimension lines, extension lines and text in the
+   styles and their overrides, drawn as AutoCAD draws them; their blocks added to the
+   file when saving, as AutoCAD does; kept in DXF and DWG 2000 to 2018.
 5. **Blocks**, in this order:
    1. ✅ Double click on a block, as AutoCAD: block editor, or attribute editor when it
       has attributes.

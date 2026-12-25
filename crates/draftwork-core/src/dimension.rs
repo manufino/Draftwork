@@ -13,27 +13,101 @@ use crate::Color;
 use draftwork_geom::{Point2, Vec2, ccw_sweep, normalize_angle, rad_to_deg};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-/// Arrowhead shape.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ArrowKind {
-    ClosedFilled,
-    Open,
-    Tick,
-    Dot,
+/// The arrowheads of AutoCAD: the name of their block ("" for the closed filled one,
+/// drawn without a block) and their English name.
+pub const ARROWS: [(&str, &str); 20] = [
+    ("", "Closed filled"),
+    ("_ClosedBlank", "Closed blank"),
+    ("_Closed", "Closed"),
+    ("_Dot", "Dot"),
+    ("_ArchTick", "Architectural tick"),
+    ("_Oblique", "Oblique"),
+    ("_Open", "Open arrow"),
+    ("_Origin", "Origin indicator"),
+    ("_Origin2", "Origin indicator 2"),
+    ("_Open90", "Right angle"),
+    ("_Open30", "Open 30"),
+    ("_DotSmall", "Dot small"),
+    ("_DotBlank", "Dot blank"),
+    ("_Small", "Dot small blank"),
+    ("_BoxBlank", "Box"),
+    ("_BoxFilled", "Box filled"),
+    ("_DatumBlank", "Datum triangle"),
+    ("_DatumFilled", "Datum triangle filled"),
+    ("_Integral", "Integral"),
+    ("_None", "None"),
+];
+
+/// The name of an arrowhead as AutoCAD names its block (`DOT`, `_dot` → `_Dot`); other
+/// names (blocks of the drawing) as they are.
+pub fn arrow_name(name: &str) -> String {
+    let n = name.trim();
+    let bare = n.trim_start_matches('_');
+    if bare.is_empty() || bare.eq_ignore_ascii_case("ClosedFilled") || n == "." {
+        return String::new();
+    }
+    ARROWS.iter().find(|a| a.0.len() > 1 && a.0[1..].eq_ignore_ascii_case(bare)).map_or_else(|| n.to_string(), |a| a.0.to_string())
 }
 
-impl ArrowKind {
-    pub const ALL: [ArrowKind; 4] = [ArrowKind::ClosedFilled, ArrowKind::Open, ArrowKind::Tick, ArrowKind::Dot];
-
-    /// Name in the current language.
-    pub fn label(self) -> &'static str {
-        draftwork_i18n::tr(match self {
-            ArrowKind::ClosedFilled => "Closed filled",
-            ArrowKind::Open => "Open arrow",
-            ArrowKind::Tick => "Oblique (architectural)",
-            ArrowKind::Dot => "Dot",
-        })
+/// The name of an arrowhead in the current language (a block of the drawing by its name).
+pub fn arrow_label(name: &str) -> String {
+    match ARROWS.iter().find(|a| a.0 == name) {
+        Some(a) => draftwork_i18n::tr(a.1).to_string(),
+        None => name.to_string(),
     }
+}
+
+/// The block of an arrowhead of AutoCAD, as AutoCAD defines it: one unit long, its
+/// tip at the origin, pointing along X (the line it ends comes from -X).
+pub fn arrow_block(name: &str) -> Option<Vec<EntityKind>> {
+    let p = Point2::new;
+    let line = |a: (f64, f64), b: (f64, f64)| EntityKind::Line(Line::new(p(a.0, a.1), p(b.0, b.1)));
+    let circle = |r: f64| EntityKind::Circle(Circle { center: Point2::ZERO, radius: r });
+    let dot = |r: f64| {
+        EntityKind::Polyline(Polyline {
+            vertices: [-r, r].iter().map(|x| PolyVertex { pos: p(*x, 0.0), bulge: 1.0, start_width: 2.0 * r, end_width: 2.0 * r }).collect(),
+            closed: true,
+            frame: None,
+        })
+    };
+    let solid = |a: (f64, f64), b: (f64, f64), c: (f64, f64), d: (f64, f64)| EntityKind::Solid(Solid { points: [p(a.0, a.1), p(b.0, b.1), p(c.0, c.1), p(d.0, d.1)] });
+    let w = 1.0 / 6.0;
+    let t = 0.577_350_27;
+    Some(match name {
+        "_ClosedBlank" => vec![line((-1.0, w), (0.0, 0.0)), line((0.0, 0.0), (-1.0, -w)), line((-1.0, w), (-1.0, -w))],
+        "_Closed" => vec![line((-1.0, w), (0.0, 0.0)), line((0.0, 0.0), (-1.0, -w)), line((-1.0, w), (-1.0, -w)), line((0.0, 0.0), (-1.0, 0.0))],
+        "_Dot" => vec![dot(0.25), line((-0.5, 0.0), (-1.0, 0.0))],
+        "_ArchTick" => vec![EntityKind::Polyline(Polyline {
+            vertices: vec![PolyVertex { pos: p(-0.5, -0.5), bulge: 0.0, start_width: 0.15, end_width: 0.15 }, PolyVertex { pos: p(0.5, 0.5), bulge: 0.0, start_width: 0.15, end_width: 0.15 }],
+            closed: false,
+            frame: None,
+        })],
+        "_Oblique" => vec![line((-0.5, -0.5), (0.5, 0.5))],
+        "_Open" => vec![line((-1.0, w), (0.0, 0.0)), line((-1.0, -w), (0.0, 0.0)), line((0.0, 0.0), (-1.0, 0.0))],
+        "_Origin" => vec![circle(0.5), line((0.0, 0.0), (-1.0, 0.0))],
+        "_Origin2" => vec![circle(0.5), circle(0.25), line((-0.5, 0.0), (-1.0, 0.0))],
+        "_Open90" => vec![line((-0.5, 0.5), (0.0, 0.0)), line((0.0, 0.0), (-0.5, -0.5)), line((0.0, 0.0), (-1.0, 0.0))],
+        "_Open30" => vec![line((-1.0, 0.267_949_19), (0.0, 0.0)), line((0.0, 0.0), (-1.0, -0.267_949_19)), line((0.0, 0.0), (-1.0, 0.0))],
+        "_DotSmall" => vec![dot(0.0625)],
+        "_DotBlank" => vec![circle(0.5), line((-0.5, 0.0), (-1.0, 0.0))],
+        "_Small" => vec![circle(0.25)],
+        "_BoxBlank" => vec![
+            line((-0.5, -0.5), (0.5, -0.5)),
+            line((0.5, -0.5), (0.5, 0.5)),
+            line((0.5, 0.5), (-0.5, 0.5)),
+            line((-0.5, 0.5), (-0.5, -0.5)),
+            line((-0.5, 0.0), (-1.0, 0.0)),
+        ],
+        "_BoxFilled" => vec![solid((-0.5, 0.5), (0.5, 0.5), (-0.5, -0.5), (0.5, -0.5)), line((-0.5, 0.0), (-1.0, 0.0))],
+        "_DatumBlank" => vec![line((0.0, t), (-1.0, 0.0)), line((-1.0, 0.0), (0.0, -t)), line((0.0, -t), (0.0, t))],
+        "_DatumFilled" => vec![solid((0.0, t), (-1.0, 0.0), (0.0, -t), (0.0, -t))],
+        "_Integral" => vec![
+            EntityKind::Arc(Arc { center: p(0.444_888_02, -0.091_334_63), radius: 0.454_166_67, start_angle: 102f64.to_radians(), end_angle: 168f64.to_radians() }),
+            EntityKind::Arc(Arc { center: p(-0.444_888_02, 0.091_334_63), radius: 0.454_166_67, start_angle: 282f64.to_radians(), end_angle: 348f64.to_radians() }),
+        ],
+        "_None" => vec![],
+        _ => return None,
+    })
 }
 
 /// Format of the linear measurements (DIMLUNIT / DIMALTU).
@@ -239,9 +313,17 @@ pub struct DimStyle {
     pub decimal_separator: char,
     /// DIMSCALE: overall scale factor.
     pub scale: f64,
-    pub arrow: ArrowKind,
-    /// Color of dimension and extension lines.
+    /// DIMBLK1 / DIMBLK2 (DIMBLK when they are the same, DIMSAH 0): the arrowheads at
+    /// the first and second extension line, by name ([`ARROWS`] or a block).
+    pub arrow1: String,
+    pub arrow2: String,
+    /// DIMLDRBLK: the arrowhead of the leaders (kept).
+    pub leader_arrow: String,
+    /// DIMCLRD: color of the dimension lines and arrowheads.
     pub line_color: Color,
+    /// DIMCLRE: color of the extension lines.
+    pub ext_color: Color,
+    /// DIMCLRT: color of the text.
     pub text_color: Color,
     /// Suffix appended to the measurement (e.g. " mm").
     pub suffix: String,
@@ -324,8 +406,11 @@ impl DimStyle {
             decimals: 2,
             decimal_separator: ',',
             scale: 1.0,
-            arrow: ArrowKind::ClosedFilled,
+            arrow1: String::new(),
+            arrow2: String::new(),
+            leader_arrow: String::new(),
             line_color: Color::ByBlock,
+            ext_color: Color::ByBlock,
             text_color: Color::ByBlock,
             suffix: String::new(),
             annotative: false,
@@ -451,6 +536,11 @@ impl DimStyle {
             DimValue::Text(s) => s.clone(),
             _ => String::new(),
         };
+        let color = |n: i64| match n {
+            0 => Color::ByBlock,
+            256 => Color::ByLayer,
+            n => Color::Aci(n.clamp(1, 255) as u8),
+        };
         match code {
             140 => self.text_height = f,
             41 => self.arrow_size = f,
@@ -491,6 +581,17 @@ impl DimStyle {
             3 => self.suffix = text(),
             4 => self.alt_suffix = text(),
             340 if !text().is_empty() => self.text_style = text(),
+            // DIMBLK (both arrows; DIMSAH picks DIMBLK1 and DIMBLK2), DIMLDRBLK.
+            342 => {
+                self.arrow1 = arrow_name(&text());
+                self.arrow2 = self.arrow1.clone();
+            }
+            343 => self.arrow1 = arrow_name(&text()),
+            344 => self.arrow2 = arrow_name(&text()),
+            341 => self.leader_arrow = arrow_name(&text()),
+            176 => self.line_color = color(n),
+            177 => self.ext_color = color(n),
+            178 => self.text_color = color(n),
             _ => {}
         }
     }
@@ -595,49 +696,31 @@ impl Builder<'_> {
         self.out.push(Entity::new(Line::new(a, b)).with_color(self.st.line_color));
     }
 
-    /// Arrowhead with the tip at `tip`, pointing along `dir`.
-    fn arrow(&mut self, tip: Point2, dir: Vec2) {
+    /// An extension line.
+    fn ext(&mut self, a: Point2, b: Point2) {
+        self.out.push(Entity::new(Line::new(a, b)).with_color(self.st.ext_color));
+    }
+
+    /// Arrowhead with the tip at `tip`, pointing along `dir`: the first or the second
+    /// of the style, as AutoCAD draws them (its blocks scaled by the arrow size).
+    fn arrow(&mut self, tip: Point2, dir: Vec2, second: bool) {
         let size = self.st.arrow_size * self.s();
         let d = dir.normalize();
-        let n = d.perp();
-        match self.st.arrow {
-            ArrowKind::ClosedFilled => {
-                let base = tip - d * size;
-                let a = base + n * (size / 6.0);
-                let b = base - n * (size / 6.0);
-                self.out.push(Entity::new(Solid { points: [tip, a, b, b] }).with_color(self.st.line_color));
-            }
-            ArrowKind::Open => {
-                let base = tip - d * size;
-                self.line(tip, base + n * (size / 6.0));
-                self.line(tip, base - n * (size / 6.0));
-            }
-            ArrowKind::Tick => {
-                let t = (d + n).normalize() * (size / 2.0);
-                self.line(tip - t, tip + t);
-            }
-            ArrowKind::Dot => {
-                self.out.push(
-                    Entity::new(Circle { center: tip, radius: size / 4.0 }).with_color(self.st.line_color),
-                );
-                self.out.push(
-                    Entity::new(Hatch {
-                        pattern: "SOLID".into(),
-                        solid: true,
-                        angle: 0.0,
-                        scale: 1.0,
-                        loops: vec![HatchLoop {
-                            vertices: vec![
-                                PolyVertex::with_bulge(tip + Vec2::X * (size / 4.0), 1.0),
-                                PolyVertex::with_bulge(tip - Vec2::X * (size / 4.0), 1.0),
-                            ],
-                        }],
-                        pattern_lines: vec![],
-                        flags: Default::default(), gradient: None,
-                    })
-                    .with_color(self.st.line_color),
-                );
-            }
+        let name = if second { &self.st.arrow2 } else { &self.st.arrow1 };
+        let color = self.st.line_color;
+        let Some(shape) = arrow_block(name) else {
+            // Closed filled (and the blocks of the drawing, drawn so).
+            let n = d.perp();
+            let base = tip - d * size;
+            let a = base + n * (size / 6.0);
+            let b = base - n * (size / 6.0);
+            self.out.push(Entity::new(Solid { points: [tip, a, b, b] }).with_color(color));
+            return;
+        };
+        let t = draftwork_geom::Affine2::scale(size, size).then(&draftwork_geom::Affine2::rotation(d.angle())).then(&draftwork_geom::Affine2::translation(tip - Point2::ZERO));
+        for mut k in shape {
+            k.transform(&t);
+            self.out.push(Entity::new(k).with_color(color));
         }
     }
 
@@ -777,7 +860,7 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
                     let u = v / len;
                     // Over the text along it.
                     let over = if along && st.text_above && i + 3 == st.text_just as usize { (4.0 * g + width).max(st.ext_extend * s) } else { st.ext_extend * s };
-                    b.line(p + u * (st.ext_offset * s).min(len), q + u * over);
+                    b.ext(p + u * (st.ext_offset * s).min(len), q + u * over);
                 }
             }
             let mid = match st.text_just {
@@ -795,8 +878,8 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
                 b.line(q1, q2);
             }
             if m > 1e-12 {
-                b.arrow(q1, -dir);
-                b.arrow(q2, dir);
+                b.arrow(q1, -dir, false);
+                b.arrow(q2, dir, true);
             }
             if along {
                 let (p, q) = if st.text_just == 3 { (p1, q1) } else { (p2, q2) };
@@ -823,15 +906,15 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
             if outside {
                 // Leader from the circle to the text, arrow pointing at the circle.
                 b.line(far, text_point);
-                b.arrow(on_circle, dir);
+                b.arrow(on_circle, dir, true);
                 if diameter {
-                    b.arrow(far, -dir);
+                    b.arrow(far, -dir, false);
                 }
             } else {
                 b.line(far, on_circle);
-                b.arrow(on_circle, dir);
+                b.arrow(on_circle, dir, true);
                 if diameter {
-                    b.arrow(far, -dir);
+                    b.arrow(far, -dir, false);
                 }
             }
             b.text(text_point, dir.angle(), &txt, false);
@@ -846,8 +929,8 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
             );
             let p_start = vertex.polar(a1, r);
             let p_end = vertex.polar(a2, r);
-            b.arrow(p_start, -Vec2::from_angle(a1 + FRAC_PI_2));
-            b.arrow(p_end, Vec2::from_angle(a2 + FRAC_PI_2));
+            b.arrow(p_start, -Vec2::from_angle(a1 + FRAC_PI_2), false);
+            b.arrow(p_end, Vec2::from_angle(a2 + FRAC_PI_2), true);
             let deg = rad_to_deg(sweep);
             let txt = text_override.map(str::to_string).unwrap_or_else(|| st.format_angle(deg));
             let mid_a = a1 + sweep / 2.0;
@@ -880,20 +963,20 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
             for ((p, q, u), suppressed) in [(f1, st.suppress_ext1), (f2, st.suppress_ext2)] {
                 let len = (q - p).dot(u);
                 if !suppressed && len > 1e-9 {
-                    b.line(p + u * (st.ext_offset * s).min(len), q + u * (st.ext_extend * s));
+                    b.ext(p + u * (st.ext_offset * s).min(len), q + u * (st.ext_extend * s));
                 }
             }
             let (b1, b2) = ((f1.1 - center).angle(), (f2.1 - center).angle());
             b.out.push(
                 Entity::new(Arc { center, radius: rd, start_angle: normalize_angle(b1), end_angle: normalize_angle(b2) }).with_color(st.line_color),
             );
-            b.arrow(f1.1, -Vec2::from_angle(b1 + FRAC_PI_2));
-            b.arrow(f2.1, Vec2::from_angle(b2 + FRAC_PI_2));
+            b.arrow(f1.1, -Vec2::from_angle(b1 + FRAC_PI_2), false);
+            b.arrow(f2.1, Vec2::from_angle(b2 + FRAC_PI_2), true);
             if leader {
                 let (from, to) = (center.polar(mid, rd), center.polar(mid, radius));
                 if from.distance(to) > 1e-9 {
                     b.line(from, to);
-                    b.arrow(to, to - from);
+                    b.arrow(to, to - from, false);
                 }
             }
             let value = radius * sweep;
@@ -932,7 +1015,7 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
             b.line(a, b2);
             b.line(b2, chord);
             let dir = if chord.distance(b2) > 1e-9 { chord - b2 } else { chord - center };
-            b.arrow(chord, dir);
+            b.arrow(chord, dir, true);
             let txt = text_override.map(str::to_string).unwrap_or_else(|| format!("R{}", st.format(radius)));
             b.measure = text_override.is_none().then_some(radius);
             b.text(text_point, (chord - center).angle(), &txt, false);
@@ -1055,6 +1138,32 @@ impl Document {
             st.text_just = v;
         }
         st
+    }
+
+    /// The blocks of AutoCAD arrowheads that the dimension styles and the overrides of
+    /// the dimensions use and the drawing lacks (they must be in the file).
+    pub fn missing_arrow_blocks(&self) -> Vec<Block> {
+        let mut names: Vec<String> = self.dim_styles.iter().flat_map(|s| [s.arrow1.clone(), s.arrow2.clone(), s.leader_arrow.clone()]).collect();
+        let dims = self.entities().chain(self.blocks().flat_map(|b| b.entities.iter()));
+        for e in dims {
+            if let EntityKind::Dimension(d) = &e.kind {
+                names.extend(d.overrides.other.iter().filter(|o| (341..=344).contains(&o.0)).filter_map(|o| match &o.1 {
+                    DimValue::Text(n) => Some(arrow_name(n)),
+                    _ => None,
+                }));
+            }
+        }
+        names.sort();
+        names.dedup();
+        names
+            .into_iter()
+            .filter(|n| !self.blocks().any(|b| b.name.eq_ignore_ascii_case(n)))
+            .filter_map(|n| {
+                let mut b = Block::new(&n, Point2::ZERO);
+                b.entities = arrow_block(&n)?.into_iter().map(|k| Entity::new(k).with_color(Color::ByBlock)).collect();
+                Some(b)
+            })
+            .collect()
     }
 
     /// Regenerates every dimension accepted by `filter`; returns how many changed.

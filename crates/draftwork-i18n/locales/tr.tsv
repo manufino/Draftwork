@@ -1628,3 +1628,21 @@ str	At ext line 2	Uzatma çizgisi 2'de
 str	Over ext line 1	Uzatma çizgisi 1 üzerinde
 str	Over ext line 2	Uzatma çizgisi 2 üzerinde
 str	Round distances to	Mesafeleri yuvarla
+str	Closed blank	Kapalı boş
+str	Architectural tick	Mimari çentik
+str	Origin indicator	Başlangıç göstergesi
+str	Origin indicator 2	Başlangıç göstergesi 2
+str	Right angle	Dik açı
+str	Open 30	Açık 30
+str	Dot small	Küçük nokta
+str	Dot blank	Boş nokta
+str	Dot small blank	Küçük boş nokta
+str	Box	Kutu
+str	Box filled	Dolu kutu
+str	Datum triangle	Referans üçgeni
+str	Datum triangle filled	Dolu referans üçgeni
+str	Integral	İntegral
+str	Extension line color	Uzatma çizgisi rengi
+str	First arrowhead	Birinci ok ucu
+str	Second arrowhead	İkinci ok ucu
+str	Leader arrowhead	Kılavuz ok ucu
