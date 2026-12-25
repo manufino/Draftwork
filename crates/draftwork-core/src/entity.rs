@@ -401,6 +401,9 @@ pub struct Text {
     pub style: String,
     pub h_align: HAlign,
     pub v_align: VAlign,
+    /// Fields of the text (`%<\AcVar Date>%`...): the text with its field codes,
+    /// `value` being what they give (see [`crate::fields`]).
+    pub field: Option<String>,
 }
 
 impl Text {
@@ -416,6 +419,7 @@ impl Text {
             style: "Standard".into(),
             h_align: HAlign::Left,
             v_align: VAlign::Baseline,
+            field: None,
         }
     }
 
@@ -448,6 +452,8 @@ pub struct MText {
     pub direction: u8,
     /// Mask behind the text.
     pub background: Option<TextBackground>,
+    /// Fields of the text, as for [`Text::field`].
+    pub field: Option<String>,
 }
 
 /// Background of a text: its color (`None`: that of the drawing area) and how much
@@ -472,6 +478,7 @@ impl MText {
             spacing_style: 1,
             direction: 1,
             background: None,
+            field: None,
         }
     }
 

@@ -129,6 +129,13 @@ pub fn reload_xrefs(app: &mut DraftworkApp) {
     app.engine.print(tf!("{} references loaded, {} not found.", found.len(), missing.len()));
 }
 
+/// The fields of the texts of a drawing just opened, as AutoCAD works them out.
+fn opened_fields(doc: &mut Document, path: &Path) {
+    if doc.update_fields(&draftwork_core::fields::FieldContext::new(Some(path))) > 0 {
+        doc.modified = false;
+    }
+}
+
 pub fn open_async(path: PathBuf) -> Job {
     spawn(move || {
         let t0 = std::time::Instant::now();
@@ -136,6 +143,7 @@ pub fn open_async(path: PathBuf) -> Job {
             match draftwork_dwg::read_file(&path) {
                 Ok((mut doc, rep, backend)) => {
                     let refs = load_xrefs(&mut doc);
+                    opened_fields(&mut doc, &path);
                     JobResult::Opened(
                     Box::new(doc),
                     tf!("Opened {} [{}] — {} ({} s)", path.display(), backend, rep.summary(), format!("{:.1}", t0.elapsed().as_secs_f64())) + &refs,
@@ -147,6 +155,7 @@ pub fn open_async(path: PathBuf) -> Job {
             match draftwork_dxf::read_file(&path) {
                 Ok((mut doc, rep)) => {
                     let refs = load_xrefs(&mut doc);
+                    opened_fields(&mut doc, &path);
                     JobResult::Opened(
                     Box::new(doc),
                     tf!("Opened {} — {} ({} s)", path.display(), rep.summary(), format!("{:.1}", t0.elapsed().as_secs_f64())) + &refs,
@@ -248,6 +257,8 @@ pub fn save(app: &mut DraftworkApp, save_as: bool) {
     }
     app.lossy_ok = false;
     app.lost = lost;
+    // The fields of the texts, as AutoCAD works them out when saving.
+    app.update_fields(Some(&path), true);
     if is_dwg(&path) {
         // The whole drawing, with the paper space being edited stored back.
         let mut doc = app.full_document().into_owned();

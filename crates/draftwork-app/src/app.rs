@@ -192,6 +192,18 @@ pub struct DraftworkApp {
 }
 
 impl DraftworkApp {
+    /// Works out the fields of the texts again (`saving`: their save date is now).
+    pub fn update_fields(&mut self, file: Option<&std::path::Path>, saving: bool) {
+        let mut ctx = draftwork_core::fields::FieldContext::new(file.or(self.doc.file_path.as_deref()));
+        if saving {
+            ctx.saved = Some(ctx.now);
+        }
+        ctx.layout = self.active_layout.and_then(|i| self.doc.layouts.get(i)).map_or_else(|| "Model".to_string(), |l| l.name.clone());
+        if self.doc.update_fields(&ctx) > 0 {
+            self.cache.invalidate();
+        }
+    }
+
     pub fn new(cc: &eframe::CreationContext<'_>, file: Option<PathBuf>) -> Self {
         theme::install_fonts(&cc.egui_ctx);
         let settings = DraftSettings::load();
@@ -570,7 +582,10 @@ impl DraftworkApp {
                         self.view.scale = s;
                     }
                 }
-                Request::Regen => self.cache.invalidate(),
+                Request::Regen => {
+                    self.update_fields(None, false);
+                    self.cache.invalidate();
+                }
                 Request::New => self.request_pending(Pending::New),
                 Request::Open => self.request_pending(Pending::Open(None)),
                 Request::Save => files::save(self, false),

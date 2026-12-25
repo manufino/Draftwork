@@ -194,7 +194,7 @@ pub struct Document {
     pub layouts: Vec<crate::entity::Layout>,
     /// Blocks and entities are shared: a copy of the document for a background
     /// thread copies one pointer each, an edit copies only what it changes.
-    blocks: IndexMap<String, Arc<Block>>,
+    pub(crate) blocks: IndexMap<String, Arc<Block>>,
     pub(crate) groups: Vec<crate::group::Group>,
     /// The groups of the objects of the layouts (see [`crate::group::LayoutGroup`]).
     pub(crate) layout_groups: Vec<crate::group::LayoutGroup>,
@@ -283,7 +283,7 @@ impl Document {
         self.revision
     }
 
-    fn touch(&mut self) {
+    pub(crate) fn touch(&mut self) {
         self.touch_changes(&[None]);
     }
 
@@ -691,12 +691,25 @@ impl Document {
         Some(e)
     }
 
-    /// Replaces an entity keeping its id and draw order position.
-    pub fn replace(&mut self, id: EntityId, mut new: Entity) -> bool {
+    /// Replaces an entity keeping its id and draw order position. A text written
+    /// anew loses its fields (as in AutoCAD).
+    pub fn replace(&mut self, id: EntityId, new: Entity) -> bool {
+        self.replace_with(id, new, false)
+    }
+
+    /// Replaces an entity; `fields`: its text is what its fields give.
+    pub(crate) fn replace_with(&mut self, id: EntityId, mut new: Entity, fields: bool) -> bool {
         new.id = id;
         let Some(old) = self.entities.get(&id).map(|e| (**e).clone()) else { return false };
         if old == new {
             return true;
+        }
+        if !fields {
+            match (&old.kind, &mut new.kind) {
+                (EntityKind::Text(a), EntityKind::Text(b)) if a.value != b.value && a.field == b.field => b.field = None,
+                (EntityKind::MText(a), EntityKind::MText(b)) if a.value != b.value && a.field == b.field => b.field = None,
+                _ => {}
+            }
         }
         new.touched = true;
         self.ensure_layer(&new.layer.clone());
@@ -896,7 +909,7 @@ impl Document {
 
     /// After a change of blocks or tables: the extents of the entities that depend on
     /// them (plain geometry does not, and may have millions of vertices).
-    fn recompute_bboxes(&mut self) {
+    pub(crate) fn recompute_bboxes(&mut self) {
         let plain = |k: &EntityKind| {
             use EntityKind::*;
             matches!(k, Line(_) | Circle(_) | Arc(_) | Ellipse(_) | Polyline(_) | Point(_) | Spline(_) | Hatch(_) | Solid(_) | XLine(_) | Viewport(_))

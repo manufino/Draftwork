@@ -274,6 +274,44 @@ pub fn read_bytes_with(bytes: &[u8], vertices: HashMap<String, Vec<PolyVertex>>)
     report.entities = doc.entity_count();
     report.blocks = doc.blocks().filter(|b| !b.name.starts_with('*')).count();
     report.layers = doc.layers.len();
+    // Fields of the texts, their objects named by id.
+    let fields = read_fields(&pairs);
+    if !fields.is_empty() {
+        let ids: HashMap<String, draftwork_core::EntityId> = doc.entities().filter(|e| e.source != 0).map(|e| (format!("{:X}", e.source), e.id)).collect();
+        let resolve = |code: &str| -> String {
+            let mut out = String::new();
+            let mut rest = code;
+            const TAG: &str = "%<\\_ObjHandle ";
+            while let Some(i) = rest.find(TAG) {
+                out.push_str(&rest[..i]);
+                let tail = &rest[i + TAG.len()..];
+                let end = tail.find(">%").unwrap_or(tail.len());
+                let id = ids.get(tail[..end].trim()).map_or(0, |id| id.0);
+                out.push_str(&format!("%<\\_ObjId {id}>%"));
+                rest = &tail[(end + 2).min(tail.len())..];
+            }
+            out.push_str(rest);
+            out
+        };
+        let set = |e: &mut draftwork_core::Entity| {
+            let code = fields.get(&e.source).map(|c| resolve(c));
+            match &mut e.kind {
+                EntityKind::Text(t) => t.field = code,
+                EntityKind::MText(m) => m.field = code,
+                _ => {}
+            }
+        };
+        let texts: Vec<_> = doc.entities().filter(|e| fields.contains_key(&e.source)).map(|e| e.id).collect();
+        for id in texts {
+            doc.modify(id, set);
+        }
+        doc.retain_block_entities(|e| {
+            if fields.contains_key(&e.source) {
+                set(e);
+            }
+            true
+        });
+    }
     // Layers referenced by entities but not defined are already created by `add`.
     doc.clear_history();
     doc.dropped = report.losses();
@@ -283,6 +321,53 @@ pub fn read_bytes_with(bytes: &[u8], vertices: HashMap<String, Vec<PolyVertex>>)
         doc.dxf_kept = Some(std::sync::Arc::new(kept));
     }
     Ok((doc, report))
+}
+
+/// The fields of the texts (FIELD objects in their ACAD_FIELD dictionaries): the
+/// handle of each text and its text with the field codes, the objects named by
+/// `%<\_ObjHandle HANDLE>%`.
+fn read_fields(pairs: &[Pair]) -> HashMap<u64, String> {
+    let Some(start) = pairs.windows(2).position(|w| w[0].is(0, "SECTION") && w[1].code == 2 && w[1].value.trim().eq_ignore_ascii_case("OBJECTS")) else {
+        return HashMap::new();
+    };
+    let records = split_records(&pairs[start + 2..]);
+    let handle = |v: &str| u64::from_str_radix(v.trim(), 16).ok();
+    let by_handle: HashMap<u64, &Rec> = records.iter().filter_map(|r| Some((handle(&r.get(5)?.value)?, r))).collect();
+    // The entry of a dictionary.
+    let entry = |r: &Rec, name: &str| -> Option<u64> {
+        let i = r.pairs.iter().position(|p| p.code == 3 && p.value.trim() == name)?;
+        r.pairs.get(i + 1).filter(|p| matches!(p.code, 350 | 360)).and_then(|p| handle(&p.value))
+    };
+    fn build(h: u64, by_handle: &HashMap<u64, &Rec>, depth: usize) -> Option<String> {
+        let r = by_handle.get(&h).filter(|r| r.kind == "FIELD" && depth < 16)?;
+        let body = &r.pairs[r.pairs.iter().position(|p| p.is(100, "AcDbField"))? + 1..];
+        let mut code = String::new();
+        let (mut children, mut objects) = (vec![], vec![]);
+        for p in body {
+            match p.code {
+                2 | 3 if children.is_empty() && objects.is_empty() => code.push_str(&decode_unicode_escapes(&p.value)),
+                360 => children.push(u64::from_str_radix(p.value.trim(), 16).ok()?),
+                331 => objects.push(p.value.trim().to_uppercase()),
+                _ => {}
+            }
+        }
+        for (i, c) in children.iter().enumerate() {
+            code = code.replace(&format!("%<\\_FldIdx {i}>%"), &format!("%<{}>%", build(*c, by_handle, depth + 1)?));
+        }
+        for (i, o) in objects.iter().enumerate() {
+            code = code.replace(&format!("%<\\_ObjIdx {i}>%"), &format!("%<\\_ObjHandle {o}>%"));
+        }
+        Some(code)
+    }
+    let mut out = HashMap::new();
+    for r in records.iter().filter(|r| r.kind == "DICTIONARY") {
+        let Some(fields) = entry(r, "ACAD_FIELD").and_then(|h| by_handle.get(&h)) else { continue };
+        let Some(owner) = r.get(330).and_then(|p| handle(&p.value)) else { continue };
+        if let Some(code) = entry(fields, "TEXT").and_then(|h| build(h, &by_handle, 0)) {
+            out.insert(owner, code);
+        }
+    }
+    out
 }
 
 /// A break of a dimension as read: the handle of the object that makes it, or its points.

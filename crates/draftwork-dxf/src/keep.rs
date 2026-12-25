@@ -11,12 +11,12 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
 
 /// Dictionaries of the named object dictionary that are written from the drawing.
-const OWN_ROOT: [&str; 6] = ["ACAD_GROUP", "ACAD_LAYOUT", "ACAD_PLOTSTYLENAME", "ACAD_IMAGE_DICT", "ACAD_MLEADERSTYLE", "ACAD_MLINESTYLE"];
+const OWN_ROOT: [&str; 7] = ["ACAD_GROUP", "ACAD_LAYOUT", "ACAD_PLOTSTYLENAME", "ACAD_IMAGE_DICT", "ACAD_MLEADERSTYLE", "ACAD_MLINESTYLE", "ACAD_FIELDLIST"];
 
 /// Objects that are written from the drawing, and those of the AutoCAD tables (the
 /// tables are converted, and their objects have no AutoCAD 2000 form).
-const OWN_OBJECTS: [&str; 16] = [
-    "LAYOUT", "GROUP", "DIMASSOC", "BREAKDATA", "IMAGEDEF", "IMAGEDEF_REACTOR", "MLEADERSTYLE", "MLINESTYLE", "ACDBPLACEHOLDER", "SORTENTSTABLE",
+const OWN_OBJECTS: [&str; 18] = [
+    "LAYOUT", "GROUP", "DIMASSOC", "BREAKDATA", "IMAGEDEF", "IMAGEDEF_REACTOR", "MLEADERSTYLE", "MLINESTYLE", "ACDBPLACEHOLDER", "SORTENTSTABLE", "FIELD", "FIELDLIST",
     "TABLESTYLE", "CELLSTYLEMAP", "TABLECONTENT", "TABLEGEOMETRY", "DATATABLE", "DATALINK",
 ];
 
@@ -250,9 +250,14 @@ pub fn collect(pairs: &[Pair], unread: &HashSet<u64>, version: &str) -> DxfKept 
             continue;
         }
         anchors.insert(h, a);
-        for (c, v) in &r.pairs {
-            if *c == 360 || (is_dictionary(&r.kind) && *c == 350) {
-                queue.push_back((a, hex(v)));
+        if is_dictionary(&r.kind) {
+            // The fields of a text are written from the drawing.
+            queue.extend(entries(r).into_iter().filter(|(n, _)| !n.trim().eq_ignore_ascii_case("ACAD_FIELD")).map(|(_, d)| (a, d)));
+        } else {
+            for (c, v) in &r.pairs {
+                if *c == 360 {
+                    queue.push_back((a, hex(v)));
+                }
             }
         }
     }

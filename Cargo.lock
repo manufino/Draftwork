@@ -995,6 +995,7 @@ dependencies = [
  "draftwork-geom",
  "draftwork-i18n",
  "indexmap",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

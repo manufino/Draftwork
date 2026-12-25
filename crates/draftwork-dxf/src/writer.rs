@@ -68,6 +68,11 @@ struct W {
     block_member: Option<(String, usize)>,
     /// Handles of the objects of the blocks, by block and place.
     block_member_handles: std::collections::HashMap<(String, usize), u64>,
+    /// Texts with fields written: their extension dictionary, their handle and their
+    /// text with the field codes.
+    fields_out: Vec<(u64, u64, String)>,
+    /// The objects the fields name.
+    field_ids: std::collections::HashSet<EntityId>,
     /// `Some`: the vertices of the polylines go here, by handle, instead of the text.
     vertices: Option<PolyVertices>,
     /// What the DXF file read has that is not read, put back (DXF files only).
@@ -95,7 +100,7 @@ impl W {
     }
 
     fn new() -> Self {
-        Self { sources: Default::default(), untouched: Default::default(), preserved: None, mleader_styles: vec![], style_handles: Default::default(), ltype_handles: Default::default(), block_handles: Default::default(), z: 0.0, z11: false, out: String::with_capacity(1 << 20), handle: 0x20, paper: false, tables: vec![], image_defs: vec![], image_reactors: vec![], mline_styles: vec![], layer_handles: Default::default(), group_of: Default::default(), dim_dicts: Default::default(), clockwise: Default::default(), member_handles: Default::default(), layout_members: Default::default(), layout_places: None, pending_member: None, layout_member_handles: Default::default(), block_member: None, block_member_handles: Default::default(), vertices: None, dxf_kept: None }
+        Self { sources: Default::default(), untouched: Default::default(), preserved: None, mleader_styles: vec![], style_handles: Default::default(), ltype_handles: Default::default(), block_handles: Default::default(), z: 0.0, z11: false, out: String::with_capacity(1 << 20), handle: 0x20, paper: false, tables: vec![], image_defs: vec![], image_reactors: vec![], mline_styles: vec![], layer_handles: Default::default(), group_of: Default::default(), dim_dicts: Default::default(), clockwise: Default::default(), member_handles: Default::default(), layout_members: Default::default(), layout_places: None, pending_member: None, layout_member_handles: Default::default(), block_member: None, block_member_handles: Default::default(), fields_out: vec![], field_ids: Default::default(), vertices: None, dxf_kept: None }
     }
 
     fn next_handle(&mut self) -> u64 {
@@ -296,6 +301,135 @@ fn write_layout(w: &mut W, l: &Layout, handle: u64, record: u64, model: bool, ex
     w.h(330, record);
 }
 
+/// The text with field codes of a text that has fields.
+fn text_field(e: &Entity) -> Option<&str> {
+    match &e.kind {
+        EntityKind::Text(t) => t.field.as_deref(),
+        EntityKind::MText(m) => m.field.as_deref(),
+        _ => None,
+    }
+}
+
+/// The fields of the texts, as AutoCAD writes them: in the extension dictionary of
+/// each text an ACAD_FIELD dictionary with its TEXT field, whose code names the
+/// fields inside it (`%<\_FldIdx 0>%`), and their objects (`%<\_ObjIdx 0>%`);
+/// every field in the field list of the drawing.
+fn write_fields(w: &mut W, doc: &Document, list: u64) {
+    let ctx = draftwork_core::fields::FieldContext::new(doc.file_path.as_deref());
+    let mut all = vec![];
+    for (dict, text, code) in std::mem::take(&mut w.fields_out) {
+        let fields = w.next_handle();
+        let top = w.next_handle();
+        w.pair(0, "DICTIONARY");
+        w.h(5, dict);
+        w.h(330, text);
+        w.pair(100, "AcDbDictionary");
+        w.pair(280, 1);
+        w.pair(281, 1);
+        w.pair(3, "ACAD_FIELD");
+        w.h(360, fields);
+        w.pair(0, "DICTIONARY");
+        w.h(5, fields);
+        reactors(w, dict);
+        w.h(330, dict);
+        w.pair(100, "AcDbDictionary");
+        w.pair(280, 1);
+        w.pair(281, 1);
+        w.pair(3, "TEXT");
+        w.h(360, top);
+        write_field(w, doc, &ctx, top, fields, "_text", &code, true, &mut all);
+    }
+    w.pair(0, "FIELDLIST");
+    w.h(5, list);
+    reactors(w, hd::ROOT_DICT);
+    w.h(330, hd::ROOT_DICT);
+    w.pair(100, "AcDbIdSet");
+    w.pair(90, all.len());
+    for h in &all {
+        w.h(330, *h);
+    }
+    w.pair(100, "AcDbFieldList");
+}
+
+/// A FIELD and the fields inside it.
+#[allow(clippy::too_many_arguments)]
+fn write_field(w: &mut W, doc: &Document, ctx: &draftwork_core::fields::FieldContext, h: u64, owner: u64, evaluator: &str, code: &str, top: bool, all: &mut Vec<u64>) {
+    all.push(h);
+    let (own, inner, objects) = draftwork_core::fields::split(code);
+    let children: Vec<u64> = inner.iter().map(|_| w.next_handle()).collect();
+    // What the field gives (a text field: what its fields give, in its text).
+    let value = if top { String::new() } else { draftwork_core::fields::evaluate(doc, &format!("%<{code}>%"), ctx, false).unwrap_or_default() };
+    w.pair(0, "FIELD");
+    w.h(5, h);
+    if top {
+        reactors(w, owner);
+    }
+    w.h(330, owner);
+    w.pair(100, "AcDbField");
+    w.s(1, evaluator);
+    // Long codes go on in 3 (250 characters each).
+    let chars: Vec<char> = own.chars().collect();
+    let chunks: Vec<String> = chars.chunks(250).map(|c| c.iter().collect()).collect();
+    w.s(2, chunks.first().map_or("", |c| c.as_str()));
+    for c in chunks.iter().skip(1) {
+        w.s(3, c);
+    }
+    w.pair(90, children.len());
+    for c in &children {
+        w.h(360, *c);
+    }
+    w.pair(97, objects.len());
+    for o in &objects {
+        w.h(331, w.member_handles.get(o).copied().unwrap_or(0));
+    }
+    // The format, where files before AutoCAD 2007 keep it.
+    let format = code.split_once("\\f \"").map_or("", |(_, f)| f.trim_end().trim_end_matches('"'));
+    if !top && !format.is_empty() {
+        w.s(4, format);
+    }
+    // A variable: its name; the current date is worked out only on demand.
+    let variable = (evaluator == "AcVar").then(|| code.split_whitespace().nth(1).unwrap_or("")).filter(|v| !v.is_empty());
+    let date = variable.is_some_and(|v| v.eq_ignore_ascii_case("Date"));
+    w.pair(91, if date { 32 } else { 63 });
+    w.pair(92, 0);
+    w.pair(94, if top { 13 } else { 59 });
+    w.pair(95, 2);
+    w.pair(96, 0);
+    w.s(300, "");
+    match variable {
+        Some(v) => {
+            w.pair(93, 1);
+            w.pair(6, "Variable");
+            w.pair(90, 4);
+            w.s(1, v);
+            w.pair(94, 0);
+            w.s(300, "");
+            w.s(302, "");
+            w.pair(304, "ACVALUE_END");
+        }
+        None => w.pair(93, 0),
+    }
+    // The value as text (AutoCAD works it out again, with the format of the field;
+    // the current date only on demand). Values in files before AutoCAD 2007 have no
+    // flags (93).
+    w.pair(7, "ACFD_FIELD_VALUE");
+    if value.is_empty() {
+        w.pair(90, 0);
+    } else {
+        w.pair(90, 4);
+        w.s(1, &value);
+    }
+    w.pair(94, 0);
+    w.s(300, if top { "" } else { format });
+    w.s(302, &value);
+    w.pair(304, "ACVALUE_END");
+    w.s(301, &value);
+    w.pair(98, value.chars().count());
+    for (c, f) in children.iter().zip(&inner) {
+        write_field(w, doc, ctx, *c, h, &draftwork_core::fields::evaluator(f), f, false, all);
+    }
+}
+
 fn reactors(w: &mut W, owner: u64) {
     w.pair(102, "{ACAD_REACTORS");
     w.h(330, owner);
@@ -467,6 +601,20 @@ fn write(doc: &Document, mut w: W) -> W {
     w.pair(90, 0);
     w.pair(280, 0);
     w.pair(281, 0);
+    // Fields of the texts (as written by AutoCAD).
+    let texts_with_fields = doc.entities().chain(doc.blocks().flat_map(|b| b.entities.iter())).filter_map(text_field).collect::<Vec<_>>();
+    if !texts_with_fields.is_empty() {
+        for (name, cpp, flags) in [("FIELD", "AcDbField", 1152), ("FIELDLIST", "AcDbFieldList", 1152)] {
+            w.pair(0, "CLASS");
+            w.pair(1, name);
+            w.pair(2, cpp);
+            w.pair(3, "ObjectDBX Classes");
+            w.pair(90, flags);
+            w.pair(280, 0);
+            w.pair(281, 0);
+        }
+        w.field_ids = texts_with_fields.iter().flat_map(|f| draftwork_core::fields::objects(f)).collect();
+    }
     // Breaks of dimensions (as written by AutoCAD).
     if doc.entities().any(|e| matches!(&e.kind, EntityKind::Dimension(d) if !d.breaks.is_empty())) {
         w.pair(0, "CLASS");
@@ -638,6 +786,11 @@ fn write(doc: &Document, mut w: W) -> W {
     let mline_dict = w.next_handle();
     w.pair(3, "ACAD_MLINESTYLE");
     w.h(350, mline_dict);
+    let field_list = (!w.fields_out.is_empty()).then(|| w.next_handle());
+    if let Some(h) = field_list {
+        w.pair(3, "ACAD_FIELDLIST");
+        w.h(350, h);
+    }
     write_layout_objects(&mut w, doc, &layouts);
     if let Some(d) = image_dict {
         write_image_objects(&mut w, d);
@@ -784,6 +937,9 @@ fn write(doc: &Document, mut w: W) -> W {
     w.h(5, hd::PLOTSTYLE_NORMAL);
     reactors(&mut w, hd::PLOTSTYLE_DICT);
     w.h(330, hd::PLOTSTYLE_DICT);
+    if let Some(list) = field_list {
+        write_fields(&mut w, doc, list);
+    }
     w.pair(0, "ENDSEC");
     w.pair(0, "EOF");
 
@@ -1271,13 +1427,18 @@ fn entity_head(w: &mut W, kind: &str, e: &Entity, owner: u64) -> u64 {
     w.h(5, h);
     // An object of a layout in groups: the first record written for it.
     let layout_member = w.pending_member.take();
+    // An object of the model named by a field.
+    if !w.paper && w.block_member.is_none() && w.field_ids.contains(&e.id) {
+        w.member_handles.insert(e.id, h);
+    }
     if let Some(at) = w.block_member.take() {
         w.block_member_handles.insert(at, h);
     }
+    let field = text_field(e);
     if e.source != 0 {
         let first = *w.sources.entry(e.source).or_insert(h) == h;
         // In a group or tied to objects: what names them is written anew.
-        if first && (!e.touched || w.only_moved(e)) && !w.group_of.contains_key(&e.id) && !w.dim_dicts.contains_key(&e.id) && layout_member.is_none() {
+        if first && (!e.touched || w.only_moved(e)) && !w.group_of.contains_key(&e.id) && !w.dim_dicts.contains_key(&e.id) && layout_member.is_none() && field.is_none() {
             w.untouched.insert(h);
         }
     }
@@ -1286,6 +1447,14 @@ fn entity_head(w: &mut W, kind: &str, e: &Entity, owner: u64) -> u64 {
         w.pair(102, "{ACAD_XDICTIONARY");
         w.h(360, dict);
         w.pair(102, "}");
+    }
+    // A text with fields: they are in its extension dictionary.
+    if let Some(code) = field {
+        let dict = w.next_handle();
+        w.pair(102, "{ACAD_XDICTIONARY");
+        w.h(360, dict);
+        w.pair(102, "}");
+        w.fields_out.push((dict, h, code.to_string()));
     }
     // The first record of the entity is the member (attributes and texts follow).
     if let Some(groups) = w.group_of.remove(&e.id) {
@@ -2755,5 +2924,57 @@ WIPEOUT
         assert!(x(e).min.x > 490.0 && x(e).max.y < 100.0, "{:?}", x(e));
         // The blocks nobody uses any more are not written.
         assert_eq!(r.blocks().filter(|b| b.name.starts_with("*D")).count(), 2);
+    }
+
+    /// Fields of texts (in the model and in a block) written as AutoCAD writes them,
+    /// read back with the objects they name; a text written anew loses them.
+    #[test]
+    fn fields_round_trip() {
+        let mut d = Document::new();
+        let c = d.add(Entity::new(Circle { center: Point2::new(100.0, 0.0), radius: 10.0 }));
+        let mut m = MText::new(Point2::ZERO, 2.5, "A=314.16");
+        m.field = Some(format!(r#"A=%<\AcObjProp Object(%<\_ObjId {}>%).Area \f "%lu2%pr2">%"#, c.0));
+        let m = d.add(Entity::new(m));
+        let mut t = Text::new(Point2::new(0.0, -10.0), 2.5, "g");
+        t.field = Some(r#"%<\AcVar Filename \f "%fn2">%"#.into());
+        let t = d.add(Entity::new(t));
+        let mut b = Block::new("TITLE", Point2::ZERO);
+        let mut bt = Text::new(Point2::ZERO, 2.5, "25/12/2026");
+        bt.field = Some(r#"%<\AcVar Date \f "dd/MM/yyyy">%"#.into());
+        b.entities.push(Entity::new(bt));
+        d.insert_block(b);
+        d.add(Entity::new(Insert::new("TITLE", Point2::new(0.0, -50.0))));
+        let out = write_string(&d);
+        // ACAD_FIELD dictionaries, their TEXT fields, the fields inside, the list.
+        assert_eq!(out.matches("ACAD_FIELD\n").count(), 3);
+        assert_eq!(out.matches("\n_text\n").count(), 3);
+        assert!(out.contains("\\AcObjProp Object(%<\\_ObjIdx 0>%).Area \\f \"%lu2%pr2\""));
+        assert!(out.contains("ACAD_FIELDLIST") && out.contains("\nFIELDLIST\n"));
+        let (r, _) = read_bytes(out.as_bytes()).unwrap();
+        let field = |id: EntityId| match &r.entity(id).unwrap().kind {
+            EntityKind::Text(t) => t.field.clone(),
+            EntityKind::MText(m) => m.field.clone(),
+            _ => None,
+        };
+        let circle = r.entities().find(|e| matches!(e.kind, EntityKind::Circle(_))).unwrap().id;
+        let texts: Vec<EntityId> = r.entities().filter(|e| matches!(e.kind, EntityKind::Text(_) | EntityKind::MText(_))).map(|e| e.id).collect();
+        assert_eq!(field(texts[0]).unwrap(), format!(r#"A=%<\AcObjProp Object(%<\_ObjId {}>%).Area \f "%lu2%pr2">%"#, circle.0));
+        assert_eq!(field(texts[1]).unwrap(), r#"%<\AcVar Filename \f "%fn2">%"#);
+        let in_block = r.block("TITLE").unwrap().entities.iter().find_map(|e| match &e.kind {
+            EntityKind::Text(t) => t.field.clone(),
+            _ => None,
+        });
+        assert_eq!(in_block.unwrap(), r#"%<\AcVar Date \f "dd/MM/yyyy">%"#);
+        // Written anew: no field in the file any more.
+        let mut r = r;
+        r.modify(texts[1], |e| {
+            if let EntityKind::Text(t) = &mut e.kind {
+                t.value = "plain".into();
+            }
+        });
+        let (again, _) = read_bytes(write_string(&r).as_bytes()).unwrap();
+        let fields = again.entities().filter(|e| matches!(&e.kind, EntityKind::Text(t) if t.field.is_some()) || matches!(&e.kind, EntityKind::MText(m) if m.field.is_some())).count();
+        assert_eq!(fields, 1);
+        let _ = (m, t);
     }
 }

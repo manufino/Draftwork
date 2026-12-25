@@ -10,3 +10,6 @@ license.workspace = true
 draftwork-geom.workspace = true
 draftwork-i18n.workspace = true
 indexmap.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_System_SystemInformation", "Win32_System_Time"] }

@@ -12,6 +12,7 @@ pub mod color;
 pub mod dimension;
 pub mod document;
 pub mod entity;
+pub mod fields;
 pub mod geometry;
 pub mod group;
 pub mod history;

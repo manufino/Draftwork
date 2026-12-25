@@ -731,6 +731,58 @@ fn transform_ellipse(e: &mut Ellipse, t: &Affine2) {
     }
 }
 
+/// Area and perimeter of a ring of points (closed).
+pub fn ring_area(pts: &[Point2]) -> (f64, f64) {
+    let (mut a, mut p) = (0.0, 0.0);
+    for i in 0..pts.len() {
+        let (u, v) = (pts[i], pts[(i + 1) % pts.len()]);
+        a += u.x * v.y - v.x * u.y;
+        p += u.distance(v);
+    }
+    (a.abs() / 2.0, p)
+}
+
+/// Area and length of an object (an open one is closed by a straight segment for the
+/// area, as AutoCAD does; its length is that of the object).
+pub fn object_area(k: &EntityKind) -> Option<(f64, f64)> {
+    match k {
+        EntityKind::Circle(c) => Some((PI * c.radius * c.radius, TAU * c.radius)),
+        EntityKind::Polyline(p) if p.vertices.len() >= 2 => {
+            // Shoelace of the vertices plus the circular segments of the arcs.
+            let pos: Vec<Point2> = p.vertices.iter().map(|v| v.pos).collect();
+            let mut twice = 0.0;
+            for i in 0..pos.len() {
+                let (u, v) = (pos[i], pos[(i + 1) % pos.len()]);
+                twice += u.x * v.y - v.x * u.y;
+            }
+            let (mut area, mut len) = (twice / 2.0, 0.0);
+            for i in 0..p.segment_count() {
+                let (u, v) = p.segment(i);
+                let chord = u.pos.distance(v.pos);
+                if u.bulge.abs() < 1e-12 {
+                    len += chord;
+                } else {
+                    let sweep = 4.0 * u.bulge.atan();
+                    let r = chord / (2.0 * (sweep / 2.0).sin().abs());
+                    len += r * sweep.abs();
+                    area += r * r * (sweep - sweep.sin()) / 2.0;
+                }
+            }
+            Some((area.abs(), len))
+        }
+        EntityKind::Ellipse(e) if e.is_full() => {
+            let a = e.major_axis.length();
+            let pts = ellipse_points(e, a * 1e-6);
+            Some((PI * a * a * e.ratio, pts.windows(2).map(|w| w[0].distance(w[1])).sum()))
+        }
+        EntityKind::Spline(s) => {
+            let pts = spline_points(s);
+            (pts.len() >= 3).then(|| (ring_area(&pts).0, pts.windows(2).map(|w| w[0].distance(w[1])).sum()))
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
