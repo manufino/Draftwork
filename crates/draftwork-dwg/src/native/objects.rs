@@ -602,6 +602,7 @@ impl<'a> Decoder<'a> {
                 Some("WIPEOUT") => "WIPEOUT",
                 Some("IMAGEDEF") => "IMAGEDEF",
                 Some("DIMASSOC") => "DIMASSOC",
+                Some("BREAKDATA") => "BREAKDATA",
                 Some("MLEADERSTYLE") => "MLEADERSTYLE",
                 _ => return Ok(None),
             },
@@ -609,7 +610,7 @@ impl<'a> Decoder<'a> {
         };
         let is_entity = !matches!(
             kind,
-            "BLOCK_CONTROL" | "BLOCK_HEADER" | "LAYER" | "STYLE" | "LTYPE" | "DIMSTYLE" | "LAYOUT" | "APPID" | "IMAGEDEF" | "MLINESTYLE" | "GROUP" | "DICTIONARY" | "DIMASSOC" | "MLEADERSTYLE"
+            "BLOCK_CONTROL" | "BLOCK_HEADER" | "LAYER" | "STYLE" | "LTYPE" | "DIMSTYLE" | "LAYOUT" | "APPID" | "IMAGEDEF" | "MLINESTYLE" | "GROUP" | "DICTIONARY" | "DIMASSOC" | "MLEADERSTYLE" | "BREAKDATA"
         );
         let mut obj = Obj {
             handle,
@@ -2172,6 +2173,51 @@ impl<'a> Decoder<'a> {
                 }
                 if ver >= Ver::R2013 {
                     obj.i(298, o.d.b()? as i64);
+                }
+            }
+            // The breaks of a dimension: each one with the head of an object, then its
+            // kind, its points (manual) or the objects that make it.
+            "BREAKDATA" => {
+                let flags = o.d.bs()?;
+                let n = o.d.bl()?;
+                let dim = o.href()?;
+                obj.s(100, "AcDbBreakData".into());
+                obj.i(70, flags as i64);
+                obj.push(330, V::H(dim));
+                obj.i(90, n as i64);
+                for _ in 0..n.clamp(0, 1000) {
+                    let reactors = o.d.bl()?;
+                    let no_dictionary = ver >= Ver::R2004 && o.d.b()?;
+                    if ver >= Ver::R2013 {
+                        o.d.b()?;
+                    }
+                    let kind = o.d.bs()?;
+                    let k72 = o.d.bs()?;
+                    let k91 = o.d.bl()?;
+                    let (p, q) = (o.d.bd3()?, o.d.bd3()?);
+                    let count = o.d.bl()?;
+                    o.href()?; // owner
+                    for _ in 0..reactors.clamp(0, 1000) {
+                        o.href()?;
+                    }
+                    if !no_dictionary {
+                        o.href()?;
+                    }
+                    obj.s(100, "AcDbBreakPointRef".into());
+                    obj.i(71, kind as i64);
+                    obj.i(72, k72 as i64);
+                    obj.i(91, k91 as i64);
+                    obj.pt(10, p);
+                    obj.pt(11, q);
+                    for _ in 0..count.clamp(0, 1000) {
+                        let h = o.href()?;
+                        obj.push(331, V::H(h));
+                    }
+                    if count > 0 {
+                        obj.i(73, o.d.bs()? as i64);
+                        obj.i(92, o.d.bl()? as i64);
+                        o.d.bs()?;
+                    }
                 }
             }
             // Associative dimension: the points present (4 bits) and what they follow.

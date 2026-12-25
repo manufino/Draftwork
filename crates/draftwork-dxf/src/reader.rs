@@ -106,11 +106,16 @@ pub fn read_bytes_with(bytes: &[u8], vertices: HashMap<String, Vec<PolyVertex>>)
     let mleader_styles = mleader_styles(&pairs, &mut report);
     let groups = read_groups(&pairs);
     let assocs = read_associations(&pairs);
+    let breaks = read_breaks(&pairs);
     report.group_members = groups
         .iter()
         .flat_map(|(_, m)| m.iter())
         .chain(assocs.iter().map(|(d, ..)| d))
         .chain(assocs.iter().flat_map(|(_, _, r)| r.iter().flat_map(|r| std::iter::once(&r.0).chain(&r.1))))
+        .chain(breaks.iter().flat_map(|(d, b)| std::iter::once(d).chain(b.iter().filter_map(|b| match b {
+            BreakRef::Object(h) => Some(h),
+            BreakRef::Manual(..) => None,
+        }))))
         .map(|h| (h.clone(), None))
         .collect();
     let mut i = 0;
@@ -226,6 +231,26 @@ pub fn read_bytes_with(bytes: &[u8], vertices: HashMap<String, Vec<PolyVertex>>)
             doc.set_references(id, refs);
         }
     }
+    for (dim, refs) in breaks {
+        let of = |h: &str| report.group_members.get(h).copied().flatten();
+        let Some(id) = of(&dim).filter(|id| matches!(doc.entity(*id).map(|e| &e.kind), Some(EntityKind::Dimension(_)))) else {
+            *report.unsupported.entry("BREAKDATA".into()).or_default() += 1;
+            continue;
+        };
+        let found: Vec<draftwork_core::DimBreak> = refs
+            .iter()
+            .filter_map(|b| match b {
+                BreakRef::Object(h) => of(h).map(draftwork_core::DimBreak::Object),
+                BreakRef::Manual(p, q) => Some(draftwork_core::DimBreak::Manual(*p, *q)),
+            })
+            .collect();
+        if found.len() < refs.len() {
+            *report.unsupported.entry("BREAKDATA".into()).or_default() += 1;
+        }
+        if !found.is_empty() {
+            doc.set_breaks(id, found);
+        }
+    }
     report.entities = doc.entity_count();
     report.blocks = doc.blocks().filter(|b| !b.name.starts_with('*')).count();
     report.layers = doc.layers.len();
@@ -238,6 +263,40 @@ pub fn read_bytes_with(bytes: &[u8], vertices: HashMap<String, Vec<PolyVertex>>)
         doc.dxf_kept = Some(std::sync::Arc::new(kept));
     }
     Ok((doc, report))
+}
+
+/// A break of a dimension as read: the handle of the object that makes it, or its points.
+enum BreakRef {
+    Object(String),
+    Manual(Point2, Point2),
+}
+
+/// The BREAKDATA objects: the handle of the dimension and its breaks.
+fn read_breaks(pairs: &[Pair]) -> Vec<(String, Vec<BreakRef>)> {
+    let Some(start) = pairs.windows(2).position(|w| w[0].is(0, "SECTION") && w[1].code == 2 && w[1].value.trim().eq_ignore_ascii_case("OBJECTS")) else {
+        return vec![];
+    };
+    split_records(&pairs[start + 2..])
+        .iter()
+        .filter(|r| r.kind == "BREAKDATA")
+        .filter_map(|r| {
+            let body = r.pairs.iter().position(|p| p.is(100, "AcDbBreakData")).map(|i| &r.pairs[i + 1..])?;
+            let dim = body.iter().find(|p| p.code == 330)?.value.trim().to_uppercase();
+            let refs = body
+                .split(|p| p.is(100, "AcDbBreakPointRef"))
+                .skip(1)
+                .filter_map(|part| {
+                    let get = |c: i32| part.iter().find(|p| p.code == c);
+                    let pt = |c: i32| Point2::new(get(c).map_or(0.0, |p| p.f()), get(c + 10).map_or(0.0, |p| p.f()));
+                    match get(71).map_or(0, |p| p.i()) {
+                        2 => Some(BreakRef::Manual(pt(10), pt(11))),
+                        _ => get(331).map(|h| BreakRef::Object(h.value.trim().to_uppercase())),
+                    }
+                })
+                .collect();
+            Some((dim, refs))
+        })
+        .collect()
 }
 
 /// Handle of a dimension, its tied points, and the handles of the objects (and of the
@@ -682,6 +741,11 @@ fn read_tables(pairs: &[Pair], doc: &mut Document, records: &mut HashMap<String,
                 if let Some(v) = rec.f(50).map(deg_to_rad).or_else(|| xdata("ACAD_DSTYLE_DIMJOGGED_JOGANGLE_SYMBOL", 1040, 0).map(|p| p.f())) {
                     d.jog_angle = v;
                 }
+                // The break size: xdata, only when it is not that of the units.
+                d.break_size = xdata("ACAD_DSTYLE_DIMBREAK", 1040, 0)
+                    .map(|p| p.f())
+                    .filter(|v| *v > 0.0)
+                    .unwrap_or_else(|| draftwork_core::DimStyle::default_break_size(doc.header.measurement != 0));
                 // Files without $CANNOSCALE (R2000, as written by Draftwork) keep the
                 // annotation scale in the DIMSCALE of the annotative styles.
                 if d.annotative && doc.header.annotation_scale == 1.0 {
@@ -1426,6 +1490,7 @@ fn read_dimension(rec: &Rec) -> EntityKind {
         overrides: dim_overrides(rec),
         arc_partial: arc.as_ref().is_some_and(|a| a.i(70) == Some(1)),
         arc_leader: arc.as_ref().is_some_and(|a| a.i(71) == Some(1)),
+        breaks: vec![],
     })
 }
 

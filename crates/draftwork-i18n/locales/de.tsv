@@ -1610,3 +1610,13 @@ str	Arc length symbol	Bogenlängensymbol
 str	Preceding dimension text	Vor dem Bemaßungstext
 str	Above dimension text	Über dem Bemaßungstext
 str	Jog angle of radius dimensions	Verkürzungswinkel der Radiusbemaßungen
+str	Breaks dimension lines where objects cross them	Unterbricht Bemaßungslinien, wo Objekte sie kreuzen
+str	Select dimension to add/remove break	Bemaßung zum Hinzufügen/Entfernen einer Unterbrechung wählen
+str	Select object to break dimension	Objekt wählen, das die Bemaßung unterbricht
+str	Auto	Automatisch
+str	Manual	Manuell
+str	Select a dimension.	Eine Bemaßung wählen.
+str	The object does not cross the dimension.	Das Objekt kreuzt die Bemaßung nicht.
+str	Dimension\nBreak	Bemaßung\nunterbrechen
+str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK: unterbricht Bemaßungslinien, wo Objekte sie kreuzen
+str	Break size	Unterbrechungsgröße

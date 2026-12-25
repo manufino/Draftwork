@@ -373,6 +373,12 @@ impl EntityKind {
                 d.def_point3 = t.apply(d.def_point3);
                 d.def_point4 = t.apply(d.def_point4);
                 d.def_point5 = t.apply(d.def_point5);
+                for b in &mut d.breaks {
+                    if let DimBreak::Manual(p, q) = b {
+                        *p = t.apply(*p);
+                        *q = t.apply(*q);
+                    }
+                }
                 // An arc runs counter-clockwise from its first end: mirrored, from the other.
                 if d.dim_type == DimensionType::ArcLength && t.determinant() < 0.0 {
                     std::mem::swap(&mut d.def_point2, &mut d.def_point3);

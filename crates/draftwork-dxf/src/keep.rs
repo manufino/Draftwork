@@ -15,8 +15,8 @@ const OWN_ROOT: [&str; 6] = ["ACAD_GROUP", "ACAD_LAYOUT", "ACAD_PLOTSTYLENAME", 
 
 /// Objects that are written from the drawing, and those of the AutoCAD tables (the
 /// tables are converted, and their objects have no AutoCAD 2000 form).
-const OWN_OBJECTS: [&str; 15] = [
-    "LAYOUT", "GROUP", "DIMASSOC", "IMAGEDEF", "IMAGEDEF_REACTOR", "MLEADERSTYLE", "MLINESTYLE", "ACDBPLACEHOLDER", "SORTENTSTABLE",
+const OWN_OBJECTS: [&str; 16] = [
+    "LAYOUT", "GROUP", "DIMASSOC", "BREAKDATA", "IMAGEDEF", "IMAGEDEF_REACTOR", "MLEADERSTYLE", "MLINESTYLE", "ACDBPLACEHOLDER", "SORTENTSTABLE",
     "TABLESTYLE", "CELLSTYLEMAP", "TABLECONTENT", "TABLEGEOMETRY", "DATATABLE", "DATALINK",
 ];
 

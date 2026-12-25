@@ -1610,3 +1610,13 @@ str	Arc length symbol	弧长符号
 str	Preceding dimension text	标注文字的前缀
 str	Above dimension text	标注文字的上方
 str	Jog angle of radius dimensions	半径折弯标注的折弯角度
+str	Breaks dimension lines where objects cross them	在对象穿过处打断标注线
+str	Select dimension to add/remove break	选择要添加/删除打断的标注
+str	Select object to break dimension	选择要打断标注的对象
+str	Auto	自动
+str	Manual	手动
+str	Select a dimension.	请选择一个标注。
+str	The object does not cross the dimension.	该对象不与标注相交。
+str	Dimension\nBreak	标注\n打断
+str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK：在对象穿过处打断标注线
+str	Break size	打断大小

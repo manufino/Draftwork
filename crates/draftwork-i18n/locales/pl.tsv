@@ -1610,3 +1610,13 @@ str	Arc length symbol	Symbol długości łuku
 str	Preceding dimension text	Przed tekstem wymiaru
 str	Above dimension text	Nad tekstem wymiaru
 str	Jog angle of radius dimensions	Kąt załamania wymiarów promienia
+str	Breaks dimension lines where objects cross them	Przerywa linie wymiarowe tam, gdzie przecinają je obiekty
+str	Select dimension to add/remove break	Wybierz wymiar, aby dodać/usunąć przerwanie
+str	Select object to break dimension	Wybierz obiekt przerywający wymiar
+str	Auto	Automatycznie
+str	Manual	Ręcznie
+str	Select a dimension.	Wybierz wymiar.
+str	The object does not cross the dimension.	Obiekt nie przecina wymiaru.
+str	Dimension\nBreak	Przerwanie\nwymiaru
+str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK: przerywa linie wymiarowe tam, gdzie przecinają je obiekty
+str	Break size	Rozmiar przerwania

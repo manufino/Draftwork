@@ -261,7 +261,10 @@ and automation.
    an arc segment of a polyline, old or new kind) and following it, in DXF and DWG as
    AutoCAD ties them; the arc symbol before, above
    the text or none (DIMARCSYM) and the jog angle (DIMJOGANG) of the styles, in the
-   dimension style dialog and in DXF and DWG of every version. Missing: DIMBREAK; associations in layouts, with objects
+   dimension style dialog and in DXF and DWG of every version. DIMBREAK (automatic,
+   by object, manual, remove, many dimensions at once; the gaps follow the objects
+   that cross the dimension; the break size of the styles), kept in DXF and DWG 2000
+   to 2018 with those of AutoCAD. Missing: associations in layouts, with objects
    inside blocks, of angles between two lines and of points that are not where their
    dimension is (reported when the file is opened, lost when saving); per-dimension
    unit overrides and stacked fractions; text alignment (left, right) in DIMTEDIT; FIELD in texts (date, file name, area...).

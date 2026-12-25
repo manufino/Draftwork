@@ -1939,6 +1939,8 @@ fn dimstyle_manager(app: &mut DraftworkApp, ui: &mut Ui) {
                             st.jog_angle = deg.to_radians();
                         }
                         ui.end_row();
+                        // Width of the breaks made by objects (DIMBREAK).
+                        num(ui, "Break size", &mut st.break_size);
                     }
                     1 => {
                         // Text: style, color, height and placement (DIMTXSTY, DIMTAD).

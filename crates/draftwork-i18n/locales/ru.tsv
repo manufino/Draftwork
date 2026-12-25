@@ -1610,3 +1610,13 @@ str	Arc length symbol	Символ длины дуги
 str	Preceding dimension text	Перед размерным текстом
 str	Above dimension text	Над размерным текстом
 str	Jog angle of radius dimensions	Угол излома размеров радиуса
+str	Breaks dimension lines where objects cross them	Разрывает размерные линии в местах пересечения с объектами
+str	Select dimension to add/remove break	Выберите размер для добавления/удаления разрыва
+str	Select object to break dimension	Выберите объект для разрыва размера
+str	Auto	Авто
+str	Manual	Вручную
+str	Select a dimension.	Выберите размер.
+str	The object does not cross the dimension.	Объект не пересекает размер.
+str	Dimension\nBreak	Разрыв\nразмера
+str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK: разрывает размерные линии в местах пересечения с объектами
+str	Break size	Размер разрыва

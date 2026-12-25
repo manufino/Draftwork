@@ -1610,3 +1610,13 @@ str	Arc length symbol	Symbole de longueur d'arc
 str	Preceding dimension text	Avant le texte de cote
 str	Above dimension text	Au-dessus du texte de cote
 str	Jog angle of radius dimensions	Angle de raccourci des cotes de rayon
+str	Breaks dimension lines where objects cross them	Coupe les lignes de cote là où des objets les croisent
+str	Select dimension to add/remove break	Sélectionnez la cote pour ajouter/supprimer une coupure
+str	Select object to break dimension	Sélectionnez l'objet qui coupe la cote
+str	Auto	Auto
+str	Manual	Manuel
+str	Select a dimension.	Sélectionnez une cote.
+str	The object does not cross the dimension.	L'objet ne croise pas la cote.
+str	Dimension\nBreak	Coupure\nde cote
+str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK : coupe les lignes de cote là où des objets les croisent
+str	Break size	Taille de coupure

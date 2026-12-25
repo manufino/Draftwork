@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Apache-2.0-with-Commons-Clause
 // Copyright 2026 Manuel Finessi. See LICENSE.
-//! More dimension commands: DIMORDINATE, QDIM, DIMEDIT, DIMTEDIT, DIMSPACE, DIMCENTER,
-//! CENTERMARK and CENTERLINE.
+//! More dimension commands: DIMORDINATE, QDIM, DIMEDIT, DIMTEDIT, DIMSPACE, DIMBREAK,
+//! DIMCENTER, CENTERMARK and CENTERLINE.
 
 use crate::draw::ghost;
 use crate::engine::{Command, Ctx};
@@ -610,6 +610,125 @@ impl Command for CenterLineCmd {
         match doc.pick(cursor, 1e-6).and_then(|id| doc.entity(id)).map(|e| &e.kind) {
             Some(EntityKind::Line(l)) => middle_line(first, l).map(ghost).into_iter().collect(),
             _ => vec![],
+        }
+    }
+}
+
+// ------------------------------------------------------------------ DIMBREAK
+
+/// DIMBREAK: breaks the lines of a dimension where objects cross them (all of them, or
+/// one picked), between two points, or removes its breaks; several dimensions at once
+/// with Multiple.
+#[derive(Default)]
+pub struct DimBreakCmd {
+    dim: Option<EntityId>,
+    many: Vec<EntityId>,
+    first: Option<Point2>,
+}
+
+/// Adds the objects crossing a dimension to its breaks; how many were added.
+fn break_by_crossing(ctx: &mut Ctx, id: EntityId) -> usize {
+    let Some(d) = dimension(ctx.doc, id).cloned() else { return 0 };
+    let new: Vec<DimBreak> = ctx.doc.crossing_dimension(&d).into_iter().map(DimBreak::Object).filter(|b| !d.breaks.contains(b)).collect();
+    if !new.is_empty() {
+        edit(ctx, id, |d| d.breaks.extend(new.iter().copied()));
+    }
+    new.len()
+}
+
+fn remove_breaks(ctx: &mut Ctx, id: EntityId) -> bool {
+    let had = dimension(ctx.doc, id).is_some_and(|d| !d.breaks.is_empty());
+    if had {
+        edit(ctx, id, |d| d.breaks.clear());
+    }
+    had
+}
+
+impl DimBreakCmd {
+    fn how(&self) -> Step {
+        Step::Prompt(Prompt::entity("Select object to break dimension").keywords(&[("Auto", "A"), ("Manual", "M"), ("Remove", "R")]).with_default("Auto"))
+    }
+
+    fn done(ctx: &mut Ctx, changed: usize) -> Step {
+        ctx.print(tf!("{} dimensions changed.", changed));
+        Step::Done
+    }
+}
+
+impl Command for DimBreakCmd {
+    fn start(&mut self, ctx: &mut Ctx) -> Step {
+        ctx.selection.clear();
+        Step::Prompt(Prompt::entity("Select dimension to add/remove break").keywords(&[("Multiple", "M")]))
+    }
+
+    fn input(&mut self, ctx: &mut Ctx, input: Input) -> Step {
+        let drawn = |ctx: &Ctx, id: EntityId| dimension(ctx.doc, id).is_some_and(|d| draftwork_core::dimension::geom_of(d).is_some());
+        match (self.dim, input) {
+            // Several dimensions: all their crossings, or no more breaks.
+            (None, Input::Keyword(k)) if k == "M" && self.many.is_empty() => Step::Prompt(Prompt::select("Select dimensions")),
+            (None, Input::SelectionDone) => {
+                self.many = take_dimensions(ctx);
+                if self.many.is_empty() {
+                    return Step::Done;
+                }
+                Step::Prompt(Prompt::new("Enter an option", InputMode::Keyword).keywords(&[("Break", "B"), ("Remove", "R")]).with_default("Break"))
+            }
+            (None, Input::Keyword(k)) if !self.many.is_empty() => {
+                let ids = std::mem::take(&mut self.many);
+                let n = if k == "R" { ids.into_iter().filter(|id| remove_breaks(ctx, *id)).count() } else { ids.into_iter().filter(|id| break_by_crossing(ctx, *id) > 0).count() };
+                Self::done(ctx, n)
+            }
+            (None, Input::Enter) if !self.many.is_empty() => {
+                let ids = std::mem::take(&mut self.many);
+                let n = ids.into_iter().filter(|id| break_by_crossing(ctx, *id) > 0).count();
+                Self::done(ctx, n)
+            }
+            (None, Input::Entity(id, _)) => {
+                if !drawn(ctx, id) {
+                    ctx.print("Select a dimension.");
+                    return self.start(ctx);
+                }
+                self.dim = Some(id);
+                self.how()
+            }
+            // One dimension: by the object picked, by all, between two points.
+            (Some(dim), Input::Entity(id, _)) => {
+                let Some(d) = dimension(ctx.doc, dim).cloned() else { return Step::Done };
+                if !ctx.doc.crossing_dimension(&d).contains(&id) {
+                    ctx.print("The object does not cross the dimension.");
+                    return self.how();
+                }
+                let added = !d.breaks.contains(&DimBreak::Object(id));
+                if added {
+                    edit(ctx, dim, |d| d.breaks.push(DimBreak::Object(id)));
+                }
+                Self::done(ctx, usize::from(added))
+            }
+            (Some(dim), Input::Enter) => {
+                let n = break_by_crossing(ctx, dim);
+                Self::done(ctx, usize::from(n > 0))
+            }
+            (Some(dim), Input::Keyword(k)) => match k.as_str() {
+                "M" => Step::Prompt(Prompt::point("Specify first break point")),
+                "R" => {
+                    let n = usize::from(remove_breaks(ctx, dim));
+                    Self::done(ctx, n)
+                }
+                _ => {
+                    let n = break_by_crossing(ctx, dim);
+                    Self::done(ctx, usize::from(n > 0))
+                }
+            },
+            (Some(_), Input::Point(p)) if self.first.is_none() => {
+                self.first = Some(p);
+                Step::Prompt(Prompt::point("Specify second break point").with_base(p))
+            }
+            (Some(dim), Input::Point(q)) => {
+                let Some(p) = self.first else { return Step::Done };
+                edit(ctx, dim, |d| d.breaks.push(DimBreak::Manual(p, q)));
+                Self::done(ctx, 1)
+            }
+            _ => Step::Done,
         }
     }
 }

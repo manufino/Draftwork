@@ -8,6 +8,14 @@ use draftwork_core::{Block, Color, DimRef, Document, LineWeight};
 use draftwork_geom::{Point2, ccw_sweep, rad_to_deg};
 use std::fmt::Write as _;
 
+/// The extension dictionary of a dimension, with its DIMASSOC and its BREAKDATA.
+struct DimDict {
+    dim: EntityId,
+    dict: u64,
+    assoc: Option<(u64, Vec<DimRef>)>,
+    breaks: Option<(u64, Vec<DimBreak>)>,
+}
+
 struct W {
     /// Handles in the file the drawing comes from → handles written.
     sources: std::collections::HashMap<u64, u64>,
@@ -444,6 +452,16 @@ fn write(doc: &Document, mut w: W) -> W {
     w.pair(90, 0);
     w.pair(280, 0);
     w.pair(281, 0);
+    // Breaks of dimensions (as written by AutoCAD).
+    if doc.entities().any(|e| matches!(&e.kind, EntityKind::Dimension(d) if !d.breaks.is_empty())) {
+        w.pair(0, "CLASS");
+        w.pair(1, "BREAKDATA");
+        w.pair(2, "AcDbBreakData");
+        w.pair(3, "ObjectDBX Classes");
+        w.pair(90, 1024);
+        w.pair(280, 0);
+        w.pair(281, 0);
+    }
     // WIPEOUT entity class (as written by AutoCAD).
     w.pair(0, "CLASS");
     w.pair(1, "WIPEOUT");
@@ -514,31 +532,49 @@ fn write(doc: &Document, mut w: W) -> W {
     }
     // Associative dimensions: their extension dictionary holds a DIMASSOC that names
     // the objects (and is their reactor).
-    let mut assocs: Vec<(&Entity, Vec<DimRef>, u64, u64)> = vec![];
+    // Their breaks (DIMBREAK) are a BREAKDATA in the same dictionary, a reactor of the
+    // objects that make them.
+    let mut assocs: Vec<DimDict> = vec![];
     for e in doc.entities() {
         if let EntityKind::Dimension(d) = &e.kind {
             let refs: Vec<DimRef> = d.assoc.iter().copied().filter(|r| doc.entity(r.id).is_some() && r.other.is_none_or(|o| doc.entity(o).is_some())).collect();
-            if !refs.is_empty() {
-                let (dict, assoc) = (w.next_handle(), w.next_handle());
-                w.dim_dicts.insert(e.id, dict);
+            let breaks: Vec<DimBreak> = d.breaks.iter().copied().filter(|b| !matches!(b, DimBreak::Object(o) if doc.entity(*o).is_none())).collect();
+            if refs.is_empty() && breaks.is_empty() {
+                continue;
+            }
+            let dict = w.next_handle();
+            w.dim_dicts.insert(e.id, dict);
+            let breakdata = (!breaks.is_empty()).then(|| w.next_handle());
+            if let Some(h) = breakdata {
+                for b in &breaks {
+                    if let DimBreak::Object(o) = b {
+                        let list = w.group_of.entry(*o).or_default();
+                        if !list.contains(&h) {
+                            list.push(h);
+                        }
+                    }
+                }
+            }
+            let assoc = (!refs.is_empty()).then(|| w.next_handle());
+            if let Some(assoc) = assoc {
                 let mut ids: Vec<EntityId> = refs.iter().flat_map(|r| [Some(r.id), r.other]).flatten().chain([e.id]).collect();
                 ids.sort();
                 ids.dedup();
                 for id in ids {
                     w.group_of.entry(id).or_default().push(assoc);
                 }
-                let clockwise = refs.iter().find(|r| r.segment > 0).and_then(|r| match &doc.entity(r.id)?.kind {
-                    EntityKind::Polyline(p) => p.vertices.get(r.segment as usize - 1).map(|v| v.bulge < 0.0),
-                    _ => None,
-                });
-                let refs = if d.dim_type == DimensionType::ArcLength && d.arc_partial && clockwise == Some(true) {
-                    w.clockwise.insert(e.id);
-                    refs.into_iter().map(|r| DimRef { slot: if r.slot < 2 { 1 - r.slot } else { r.slot }, ..r }).collect()
-                } else {
-                    refs
-                };
-                assocs.push((e, refs, dict, assoc));
             }
+            let clockwise = refs.iter().find(|r| r.segment > 0).and_then(|r| match &doc.entity(r.id)?.kind {
+                EntityKind::Polyline(p) => p.vertices.get(r.segment as usize - 1).map(|v| v.bulge < 0.0),
+                _ => None,
+            });
+            let refs = if d.dim_type == DimensionType::ArcLength && d.arc_partial && clockwise == Some(true) {
+                w.clockwise.insert(e.id);
+                refs.into_iter().map(|r| DimRef { slot: if r.slot < 2 { 1 - r.slot } else { r.slot }, ..r }).collect()
+            } else {
+                refs
+            };
+            assocs.push(DimDict { dim: e.id, dict, assoc: assoc.map(|h| (h, refs)), breaks: breakdata.map(|h| (h, breaks)) });
         }
     }
     for e in doc.entities() {
@@ -633,20 +669,65 @@ fn write(doc: &Document, mut w: W) -> W {
             w.h(340, *m);
         }
     }
-    for (e, refs, dict, assoc) in &assocs {
-        let Some(dim) = w.member_handles.get(&e.id).copied() else { continue };
+    for a in &assocs {
+        let Some(dim) = w.member_handles.get(&a.dim).copied() else { continue };
         w.pair(0, "DICTIONARY");
-        w.h(5, *dict);
+        w.h(5, a.dict);
         w.h(330, dim);
         w.pair(100, "AcDbDictionary");
         w.pair(280, 1);
         w.pair(281, 1);
-        w.pair(3, "ACAD_DIMASSOC");
-        w.h(360, *assoc);
+        if let Some((h, _)) = &a.breaks {
+            w.pair(3, "ACAD_BREAKDATA");
+            w.h(360, *h);
+        }
+        if let Some((h, _)) = &a.assoc {
+            w.pair(3, "ACAD_DIMASSOC");
+            w.h(360, *h);
+        }
+        if let Some((h, breaks)) = &a.breaks {
+            w.pair(0, "BREAKDATA");
+            w.h(5, *h);
+            reactors(&mut w, a.dict);
+            w.h(330, a.dict);
+            w.pair(100, "AcDbBreakData");
+            w.pair(70, 0);
+            w.h(330, dim);
+            let breaks: Vec<(DimBreak, Option<u64>)> = breaks
+                .iter()
+                .filter_map(|b| match b {
+                    DimBreak::Object(o) => w.member_handles.get(o).map(|h| (*b, Some(*h))),
+                    DimBreak::Manual(..) => Some((*b, None)),
+                })
+                .collect();
+            w.pair(90, breaks.len());
+            for (b, object) in breaks {
+                w.pair(100, "AcDbBreakPointRef");
+                let (p, q) = match b {
+                    DimBreak::Manual(p, q) => (p, q),
+                    DimBreak::Object(_) => (Point2::ZERO, Point2::ZERO),
+                };
+                w.pair(71, if object.is_some() { 0 } else { 2 });
+                w.pair(72, 0);
+                w.pair(91, if object.is_some() { -1 } else { 3 });
+                w.f(10, p.x);
+                w.f(20, p.y);
+                w.f(30, 0.0);
+                w.f(11, q.x);
+                w.f(21, q.y);
+                w.f(31, 0.0);
+                if let Some(o) = object {
+                    w.h(331, o);
+                    w.pair(73, 2);
+                    w.pair(92, 0);
+                }
+            }
+        }
+        let Some((assoc, refs)) = &a.assoc else { continue };
         w.pair(0, "DIMASSOC");
         w.h(5, *assoc);
-        reactors(&mut w, *dict);
-        w.h(330, *dict);
+        reactors(&mut w, a.dict);
+        w.h(330, a.dict);
         w.pair(100, "AcDbDimAssoc");
         w.h(330, dim);
         let refs: Vec<DimRef> = (0..4u8).filter_map(|s| refs.iter().find(|r| r.slot == s).copied()).filter(|r| w.member_handles.contains_key(&r.id) && r.other.is_none_or(|o| w.member_handles.contains_key(&o))).collect();
@@ -911,6 +992,10 @@ fn write_tables(w: &mut W, doc: &Document, block_records: &[(String, u64)], layo
     if doc.dim_styles.iter().any(|d| (d.jog_angle - std::f64::consts::FRAC_PI_4).abs() > 1e-12) {
         apps.push("ACAD_DSTYLE_DIMJOGGED_JOGANGLE_SYMBOL".into());
     }
+    let break_size = draftwork_core::DimStyle::default_break_size(doc.header.measurement != 0);
+    if doc.dim_styles.iter().any(|d| (d.break_size - break_size).abs() > 1e-12) {
+        apps.push("ACAD_DSTYLE_DIMBREAK".into());
+    }
     if let Some(p) = &doc.preserved {
         let lists = p.eed.values().chain(p.objects.values().map(|o| &o.eed));
         let mut more: Vec<String> = lists.flatten().map(|x| x.0.clone()).collect();
@@ -1021,6 +1106,11 @@ fn write_tables(w: &mut W, doc: &Document, block_records: &[(String, u64)], layo
                 w.pair(1070, 384);
                 w.f(1040, d.jog_angle);
             }
+            if (d.break_size - break_size).abs() > 1e-12 {
+                w.pair(1001, "ACAD_DSTYLE_DIMBREAK");
+                w.pair(1070, 391);
+                w.f(1040, d.break_size);
+            }
         }
     }
     w.pair(0, "ENDTAB");
@@ -1117,6 +1207,7 @@ fn entity_head(w: &mut W, kind: &str, e: &Entity, owner: u64) -> u64 {
         }
     }
     if let Some(dict) = w.dim_dicts.remove(&e.id) {
+        w.member_handles.insert(e.id, h);
         w.pair(102, "{ACAD_XDICTIONARY");
         w.h(360, dict);
         w.pair(102, "}");

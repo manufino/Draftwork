@@ -197,7 +197,7 @@ pub fn to_dxf(version: &str, header: &[super::header::HeaderVar], objs: &[Obj], 
     // The dictionaries of the groups and of the multileader styles hold their names.
     let group_owners: HashSet<u64> = objs.iter().filter(|o| o.kind == "GROUP" || o.kind == "MLEADERSTYLE").map(|o| o.owner).collect();
     let written = |o: &Obj| match o.kind.as_str() {
-        "LAYOUT" | "IMAGEDEF" | "MLINESTYLE" | "GROUP" | "DIMASSOC" | "MLEADERSTYLE" => true,
+        "LAYOUT" | "IMAGEDEF" | "MLINESTYLE" | "GROUP" | "DIMASSOC" | "BREAKDATA" | "MLEADERSTYLE" => true,
         "DICTIONARY" => group_owners.contains(&o.handle),
         _ => false,
     };

@@ -11,7 +11,7 @@ use crate::entity::*;
 use crate::style::Named;
 use crate::Color;
 use draftwork_geom::{Point2, Vec2, ccw_sweep, normalize_angle, rad_to_deg};
-use std::f64::consts::{FRAC_PI_2, PI};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 /// Arrowhead shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -296,9 +296,18 @@ pub struct DimStyle {
     pub arc_symbol: u8,
     /// DIMJOGANG: angle of the jog of jogged radii (radians).
     pub jog_angle: f64,
+    /// Width of the breaks made by objects in the lines of the dimensions (DIMBREAK;
+    /// 3.75 in metric drawings, 0.125 in imperial ones).
+    pub break_size: f64,
 }
 
 impl DimStyle {
+    /// The break size of the styles that do not give one (AutoCAD keeps it only when it
+    /// is not this).
+    pub fn default_break_size(metric: bool) -> f64 {
+        if metric { 3.75 } else { 0.125 }
+    }
+
     /// ISO-25 like defaults, as in the metric AutoCAD template.
     pub fn iso25(name: &str) -> Self {
         Self {
@@ -343,6 +352,7 @@ impl DimStyle {
             alt_suffix: String::new(),
             arc_symbol: 0,
             jog_angle: PI / 4.0,
+            break_size: 3.75,
         }
     }
 
@@ -625,6 +635,17 @@ impl Builder<'_> {
                 push(&mut self.out, origin - up * (th * 0.65), th, format!("-{}", self.st.format_plain(self.st.tol_minus)), HAlign::Left, self.st.text_color);
             }
         }
+    }
+}
+
+/// The lines of a dimension its breaks cut: dimension, extension and leader lines and
+/// dimension arcs, not the arrows.
+fn breakable(k: &EntityKind, st: &DimStyle) -> bool {
+    let short = st.arrow_size * st.scale * 1.5;
+    match k {
+        EntityKind::Line(l) => l.start.distance(l.end) > short,
+        EntityKind::Arc(a) => a.radius * normalize_angle(a.end_angle - a.start_angle) > short,
+        _ => false,
     }
 }
 
@@ -974,12 +995,145 @@ impl Document {
         let placed = d.text_moved && !matches!(d.dim_type, DimensionType::Radius | DimensionType::Diameter | DimensionType::JoggedRadius);
         let look = DimLook { oblique: d.oblique, text_at: placed.then_some(d.text_mid_point), text_rotation: d.text_rotation };
         let built = build_look(&st, &g, None, &look);
-        Some(if !d.text.is_empty() && d.text != "<>" {
+        let mut built = if !d.text.is_empty() && d.text != "<>" {
             let txt = d.text.replace("<>", &built.text);
             build_look(&st, &g, Some(&txt), &look)
         } else {
             built
-        })
+        };
+        self.break_lines(d, &st, &mut built.entities);
+        Some(built)
+    }
+
+    /// The objects that can break the lines of a dimension.
+    fn breaks_lines(k: &EntityKind) -> bool {
+        matches!(
+            k,
+            EntityKind::Line(_) | EntityKind::Arc(_) | EntityKind::Circle(_) | EntityKind::Ellipse(_) | EntityKind::Polyline(_) | EntityKind::Spline(_) | EntityKind::XLine(_)
+        )
+    }
+
+    /// The objects of the model space that cross the lines of `d` as it is drawn now
+    /// (DIMBREAK Auto).
+    pub fn crossing_dimension(&self, d: &Dimension) -> Vec<EntityId> {
+        let Some(b) = self.build_dimension(&Dimension { breaks: vec![], ..d.clone() }) else { return vec![] };
+        let st = self.effective_dim_style(d);
+        let lines: Vec<draftwork_geom::Curve> = b.entities.iter().filter(|e| breakable(&e.kind, &st)).flat_map(|e| e.kind.curves()).collect();
+        let Some(bb) = lines.iter().map(|c| c.bbox()).reduce(|a, b| a.union(&b)) else { return vec![] };
+        let mut ids: Vec<EntityId> = self
+            .query(&bb)
+            .into_iter()
+            .filter(|id| {
+                self.entity(*id).is_some_and(|e| {
+                    Self::breaks_lines(&e.kind) && e.kind.curves().iter().any(|c| lines.iter().any(|l| !draftwork_geom::intersect::intersect(l, c, 1e-9).is_empty()))
+                })
+            })
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    /// Cuts the dimension and extension lines of `d` where its breaks are.
+    fn break_lines(&self, d: &Dimension, st: &DimStyle, entities: &mut Vec<Entity>) {
+        if d.breaks.is_empty() {
+            return;
+        }
+        let gap = st.break_size * st.scale / 2.0;
+        let cutters: Vec<draftwork_geom::Curve> = d
+            .breaks
+            .iter()
+            .filter_map(|b| match b {
+                DimBreak::Object(id) => self.entity(*id).filter(|e| Self::breaks_lines(&e.kind)),
+                DimBreak::Manual(..) => None,
+            })
+            .flat_map(|e| e.kind.curves())
+            .collect();
+        // A manual break is on the line nearest to its points.
+        let off = |k: &EntityKind, p: Point2| match k {
+            EntityKind::Line(l) => {
+                let v = l.end - l.start;
+                let t = ((p - l.start).dot(v) / v.dot(v).max(1e-300)).clamp(0.0, 1.0);
+                p.distance(l.start + v * t)
+            }
+            EntityKind::Arc(a) => (p.distance(a.center) - a.radius).abs(),
+            _ => f64::INFINITY,
+        };
+        let manual: Vec<(usize, Point2, Point2)> = d
+            .breaks
+            .iter()
+            .filter_map(|b| match b {
+                DimBreak::Manual(p, q) => {
+                    let m = p.midpoint(*q);
+                    let i = (0..entities.len()).filter(|i| breakable(&entities[*i].kind, st)).min_by(|a, b| off(&entities[*a].kind, m).total_cmp(&off(&entities[*b].kind, m)))?;
+                    Some((i, *p, *q))
+                }
+                DimBreak::Object(_) => None,
+            })
+            .collect();
+        let mut out = Vec::with_capacity(entities.len());
+        for (i, e) in entities.drain(..).enumerate() {
+            if !breakable(&e.kind, st) {
+                out.push(e);
+                continue;
+            }
+            let own = e.kind.curves();
+            let hits: Vec<Point2> = cutters.iter().flat_map(|c| own.iter().flat_map(move |o| draftwork_geom::intersect::intersect(o, c, 1e-9))).collect();
+            let mine: Vec<(Point2, Point2)> = manual.iter().filter(|m| m.0 == i).map(|m| (m.1, m.2)).collect();
+            if hits.is_empty() && mine.is_empty() {
+                out.push(e);
+                continue;
+            }
+            // The parts left, as intervals of length (lines) or angle (arcs).
+            let keep = |len: f64, cuts: &mut Vec<(f64, f64)>| -> Vec<(f64, f64)> {
+                cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let mut parts = vec![];
+                let mut at = 0.0;
+                for (a, b) in cuts.iter() {
+                    if *a > at {
+                        parts.push((at, a.min(len)));
+                    }
+                    at = at.max(*b);
+                }
+                if at < len {
+                    parts.push((at, len));
+                }
+                parts.into_iter().filter(|(a, b)| b - a > 1e-9).collect()
+            };
+            match &e.kind {
+                EntityKind::Line(l) => {
+                    let len = l.start.distance(l.end);
+                    let dir = (l.end - l.start).normalize();
+                    let along = |p: Point2| (p - l.start).dot(dir);
+                    let mut cuts: Vec<(f64, f64)> = hits.iter().map(|p| (along(*p) - gap, along(*p) + gap)).collect();
+                    cuts.extend(mine.iter().map(|(p, q)| (along(*p).min(along(*q)), along(*p).max(along(*q)))));
+                    for (a, b) in keep(len, &mut cuts) {
+                        let mut part = e.clone();
+                        part.kind = EntityKind::Line(Line::new(l.start + dir * a, l.start + dir * b));
+                        out.push(part);
+                    }
+                }
+                EntityKind::Arc(arc) => {
+                    let sweep = normalize_angle(arc.end_angle - arc.start_angle);
+                    let along = |p: Point2| normalize_angle((p - arc.center).angle() - arc.start_angle);
+                    let g = gap / arc.radius.max(1e-12);
+                    let mut cuts: Vec<(f64, f64)> = hits.iter().map(|p| (along(*p) - g, along(*p) + g)).collect();
+                    // A cut across the start comes back at the end.
+                    let wrapped: Vec<(f64, f64)> = cuts.iter().filter(|c| c.0 < 0.0).map(|c| (c.0 + TAU, c.1 + TAU)).collect();
+                    cuts.extend(wrapped);
+                    cuts.extend(mine.iter().map(|(p, q)| {
+                        let (a, b) = (along(*p), along(*q));
+                        (a.min(b), a.max(b))
+                    }));
+                    for (a, b) in keep(sweep, &mut cuts) {
+                        let mut part = e.clone();
+                        part.kind = EntityKind::Arc(Arc { center: arc.center, radius: arc.radius, start_angle: arc.start_angle + a, end_angle: arc.start_angle + b });
+                        out.push(part);
+                    }
+                }
+                _ => out.push(e),
+            }
+        }
+        *entities = out;
     }
 
     /// How a dimension is drawn from its definition points (`None` if unsupported).
@@ -1153,6 +1307,7 @@ impl Document {
             block_transform: draftwork_geom::Affine2::IDENTITY,
             overrides: Default::default(),
             arc_partial: matches!(geom, DimGeom::ArcLength { partial: true, .. }),
+            breaks: vec![],
             arc_leader: matches!(geom, DimGeom::ArcLength { leader: true, .. }),
         };
         let refs = if self.header.dim_assoc { self.find_references(&dim) } else { vec![] };
@@ -1385,5 +1540,68 @@ mod tests {
         }).collect();
         let near = |a: Point2, b: Point2| a.distance(b) < 1e-3;
         assert!(lines.iter().any(|l| near(l.start, Point2::new(64.87564, -25.04145)) && near(l.end, Point2::new(75.12436, 25.04145))), "{lines:?}");
+    }
+
+    /// DIMBREAK: the lines of a dimension cut where objects cross them, as wide as the
+    /// break size, or between two points; the gaps follow the objects.
+    #[test]
+    fn breaks() {
+        let p = Point2::new;
+        let mut d = Document::new();
+        let lines = |d: &Document, id: EntityId| -> Vec<(i64, i64, i64, i64)> {
+            let Some(EntityKind::Dimension(x)) = d.entity(id).map(|e| &e.kind) else { panic!() };
+            let r = |v: f64| (v * 1000.0).round() as i64;
+            let mut v: Vec<_> = d.block(&x.block).unwrap().entities.iter().filter_map(|e| match &e.kind {
+                EntityKind::Line(l) => Some((r(l.start.x), r(l.start.y), r(l.end.x), r(l.end.y))),
+                _ => None,
+            }).collect();
+            v.sort();
+            v
+        };
+        let set = |d: &mut Document, id: EntityId, b: Vec<DimBreak>| {
+            d.begin("break");
+            d.modify(id, |e| {
+                if let EntityKind::Dimension(x) = &mut e.kind {
+                    x.breaks = b;
+                }
+            });
+            d.regenerate_dimension(id);
+            d.commit();
+        };
+        let dim = d.create_dimension(DimGeom::Linear { p1: p(0.0, 0.0), p2: p(100.0, 0.0), line_point: p(50.0, 20.0), angle: 0.0, aligned: false });
+        let across = d.add(Entity::new(Line::new(p(30.0, -10.0), p(30.0, 40.0))));
+        let along = d.add(Entity::new(Line::new(p(-10.0, 10.0), p(110.0, 10.0))));
+        d.add(Entity::new(Line::new(p(200.0, 0.0), p(200.0, 50.0))));
+        let x = |d: &Document| match &d.entity(dim).unwrap().kind {
+            EntityKind::Dimension(x) => x.clone(),
+            _ => panic!(),
+        };
+        assert_eq!(d.crossing_dimension(&x(&d)), vec![across, along]);
+        // As AutoCAD draws them: 3.75 wide gaps in the dimension line and both
+        // extension lines.
+        set(&mut d, dim, vec![DimBreak::Object(across), DimBreak::Object(along)]);
+        assert_eq!(lines(&d, dim), [
+            (0, 625, 0, 8125), (0, 11875, 0, 21250), (0, 20000, 28125, 20000), (31875, 20000, 100000, 20000), (100000, 625, 100000, 8125), (100000, 11875, 100000, 21250)
+        ]);
+        // The object moved: the gap follows; erased: no gap; undone: back.
+        d.begin("move");
+        d.modify(across, |e| e.kind = EntityKind::Line(Line::new(p(60.0, -10.0), p(60.0, 40.0))));
+        d.commit();
+        assert!(lines(&d, dim).contains(&(61875, 20000, 100000, 20000)));
+        d.begin("erase");
+        d.erase(along);
+        d.commit();
+        assert!(lines(&d, dim).contains(&(0, 625, 0, 21250)));
+        d.undo();
+        assert!(lines(&d, dim).contains(&(0, 11875, 0, 21250)));
+        // A manual break: between its points, on the dimension line.
+        set(&mut d, dim, vec![DimBreak::Manual(p(20.0, 20.0), p(25.0, 20.0))]);
+        assert_eq!(lines(&d, dim).iter().filter(|l| l.1 == 20000).copied().collect::<Vec<_>>(), [(0, 20000, 20000, 20000), (25000, 20000, 100000, 20000)]);
+        // A wider break in the style.
+        let mut st = d.current_dim_style();
+        st.break_size = 10.0;
+        d.dim_styles.insert(st);
+        set(&mut d, dim, vec![DimBreak::Object(across)]);
+        assert!(lines(&d, dim).contains(&(65000, 20000, 100000, 20000)), "{:?}", lines(&d, dim));
     }
 }

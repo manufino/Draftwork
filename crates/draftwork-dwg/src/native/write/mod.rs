@@ -153,7 +153,7 @@ fn build(
         dimstyles: table_map(&dxf, "DIMSTYLE"),
         blocks: table_map(&dxf, "BLOCK_RECORD"),
         appids: table_map(&dxf, "APPID"),
-        groups: dxf.objects.iter().filter(|r| r.kind == "GROUP" || r.kind == "DIMASSOC").map(Rec::handle).collect(),
+        groups: dxf.objects.iter().filter(|r| matches!(r.kind.as_str(), "GROUP" | "DIMASSOC" | "BREAKDATA")).map(Rec::handle).collect(),
         vertices,
         ..Default::default()
     };
@@ -470,6 +470,7 @@ fn build(
             ("GROUP", _) => tables::group(r),
             ("MLEADERSTYLE", Some(c)) => tables::mleader_style(r, c),
             ("DIMASSOC", Some(c)) => tables::dimassoc(r, c),
+            ("BREAKDATA", Some(c)) => tables::breakdata(r, c),
             ("MLINESTYLE", _) => tables::mlinestyle(r, &ctx),
             ("IMAGEDEF_REACTOR", Some(c)) => tables::imagedef_reactor(r, c),
             (kind, _) => {
@@ -786,6 +787,7 @@ fn classes_data_r2004(classes: &[Rec], ver: Ver) -> Vec<u8> {
             "WIPEOUT" => (0x87F, 33, 197),
             "IMAGE" => (0x87F, 20, 0),
             "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION" => (1025, 25, 20),
+            "BREAKDATA" => (1024, 26, 0),
             "IMAGEDEF" => (0, 20, 0),
             "IMAGEDEF_REACTOR" => (1, 20, 0),
             "LAYOUT" => (0, 20, 0),

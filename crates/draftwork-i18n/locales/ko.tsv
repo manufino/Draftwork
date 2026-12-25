@@ -1610,3 +1610,13 @@ str	Arc length symbol	호 길이 기호
 str	Preceding dimension text	치수 문자 앞
 str	Above dimension text	치수 문자 위
 str	Jog angle of radius dimensions	반지름 치수의 꺾기 각도
+str	Breaks dimension lines where objects cross them	객체가 교차하는 위치에서 치수선을 끊습니다
+str	Select dimension to add/remove break	끊기를 추가/제거할 치수 선택
+str	Select object to break dimension	치수를 끊을 객체 선택
+str	Auto	자동
+str	Manual	수동
+str	Select a dimension.	치수를 선택하십시오.
+str	The object does not cross the dimension.	객체가 치수와 교차하지 않습니다.
+str	Dimension\nBreak	치수\n끊기
+str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK: 객체가 교차하는 위치에서 치수선을 끊습니다
+str	Break size	끊기 크기

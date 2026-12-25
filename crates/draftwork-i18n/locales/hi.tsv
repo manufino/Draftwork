@@ -1610,3 +1610,13 @@ str	Arc length symbol	चाप लंबाई प्रतीक
 str	Preceding dimension text	आयाम पाठ से पहले
 str	Above dimension text	आयाम पाठ के ऊपर
 str	Jog angle of radius dimensions	त्रिज्या आयामों का जॉग कोण
+str	Breaks dimension lines where objects cross them	जहाँ वस्तुएँ आयाम रेखाओं को काटती हैं वहाँ उन्हें तोड़ता है
+str	Select dimension to add/remove break	विराम जोड़ने/हटाने के लिए आयाम चुनें
+str	Select object to break dimension	आयाम तोड़ने वाली वस्तु चुनें
+str	Auto	स्वतः
+str	Manual	मैनुअल
+str	Select a dimension.	एक आयाम चुनें।
+str	The object does not cross the dimension.	वस्तु आयाम को नहीं काटती।
+str	Dimension\nBreak	आयाम\nविराम
+str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK: जहाँ वस्तुएँ आयाम रेखाओं को काटती हैं वहाँ उन्हें तोड़ता है
+str	Break size	विराम आकार

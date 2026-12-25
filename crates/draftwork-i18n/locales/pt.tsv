@@ -1610,3 +1610,13 @@ str	Arc length symbol	Símbolo de comprimento de arco
 str	Preceding dimension text	Antes do texto da cota
 str	Above dimension text	Acima do texto da cota
 str	Jog angle of radius dimensions	Ângulo da quebra nas cotas de raio
+str	Breaks dimension lines where objects cross them	Interrompe as linhas de cota onde os objetos as cruzam
+str	Select dimension to add/remove break	Selecione a cota para adicionar/remover interrupção
+str	Select object to break dimension	Selecione o objeto que interrompe a cota
+str	Auto	Automático
+str	Manual	Manual
+str	Select a dimension.	Selecione uma cota.
+str	The object does not cross the dimension.	O objeto não cruza a cota.
+str	Dimension\nBreak	Interromper\ncota
+str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK: interrompe as linhas de cota onde os objetos as cruzam
+str	Break size	Tamanho da interrupção

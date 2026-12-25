@@ -474,6 +474,7 @@ fn tab_groups(tab: usize) -> Vec<Group> {
                     b("dim_base", "Baseline", "DIMBASELINE", "DIMBASELINE (DBA)"),
                     b("qdim", "Quick\nDimension", "QDIM", "QDIM: dimensions the selected objects at once"),
                     b("dimspace", "Adjust\nSpace", "DIMSPACE", "DIMSPACE: equal spacing of parallel dimensions"),
+                    b("dimbreak", "Dimension\nBreak", "DIMBREAK", "DIMBREAK: breaks dimension lines where objects cross them"),
                     split("Oblique", "DIMEDIT (DED) / DIMTEDIT (DIMTED)", DIMEDIT_V),
                     split("Reassociate", "DIMREASSOCIATE / DIMDISASSOCIATE", ASSOC_V),
                     b("dimstyle", "Dim Styles", "DIMSTYLE", "DIMSTYLE (D)"),

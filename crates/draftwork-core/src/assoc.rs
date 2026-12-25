@@ -4,7 +4,7 @@
 //! model space, followed when the objects change (DXF: DIMASSOC objects).
 
 use crate::document::Document;
-use crate::entity::{Arc, Dimension, DimensionType, Entity, EntityId, EntityKind};
+use crate::entity::{Arc, DimBreak, Dimension, DimensionType, Entity, EntityId, EntityKind};
 use crate::history::Change;
 use draftwork_geom::{BBox, Point2, Vec2, arc_midpoint, bulge_to_arc, normalize_angle};
 use std::collections::HashMap;
@@ -542,6 +542,19 @@ impl Document {
                 self.regenerate_dimension(id);
             }
         }
+        // Dimensions broken by objects, moved or whose objects changed: their gaps
+        // follow.
+        let broken: Vec<EntityId> = self
+            .entities()
+            .filter(|e| {
+                matches!(&e.kind, EntityKind::Dimension(d)
+                    if d.breaks.iter().any(|b| matches!(b, DimBreak::Object(o) if before.contains_key(o) || before.contains_key(&e.id))))
+            })
+            .map(|e| e.id)
+            .collect();
+        for id in broken {
+            self.regenerate_dimension(id);
+        }
     }
 
     /// After a copy of `from` into `to` (in the same order): the copied dimensions follow
@@ -552,6 +565,24 @@ impl Document {
         }
         let map: HashMap<EntityId, EntityId> = from.iter().copied().zip(to.iter().copied()).collect();
         for (a, b) in from.iter().zip(to) {
+            let Some(EntityKind::Dimension(d)) = self.entity(*a).map(|e| &e.kind) else { continue };
+            // Breaks by objects copied with it: by the copies.
+            let breaks: Vec<DimBreak> = d
+                .breaks
+                .iter()
+                .map(|b| match b {
+                    DimBreak::Object(o) => DimBreak::Object(*map.get(o).unwrap_or(o)),
+                    m => *m,
+                })
+                .collect();
+            if breaks != d.breaks {
+                self.modify(*b, |e| {
+                    if let EntityKind::Dimension(x) = &mut e.kind {
+                        x.breaks = breaks;
+                    }
+                });
+                self.regenerate_dimension(*b);
+            }
             let Some(EntityKind::Dimension(d)) = self.entity(*a).map(|e| &e.kind) else { continue };
             let refs: Vec<DimRef> = d.assoc.iter().filter_map(|r| {
                 let other = match r.other {
@@ -564,6 +595,15 @@ impl Document {
                 self.set_references(*b, refs);
             }
         }
+    }
+
+    /// The breaks of a dimension, its block as it is (read from a file).
+    pub fn set_breaks(&mut self, id: EntityId, breaks: Vec<DimBreak>) {
+        self.modify(id, |e| {
+            if let EntityKind::Dimension(d) = &mut e.kind {
+                d.breaks = breaks;
+            }
+        });
     }
 
     pub fn set_references(&mut self, id: EntityId, refs: Vec<DimRef>) {

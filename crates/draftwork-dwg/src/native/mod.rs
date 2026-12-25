@@ -222,7 +222,7 @@ pub fn read_document(
     if let Some(mut p) = kept {
         // What comes back when the drawing is saved in the same version.
         {
-            p.kept.extend(report.unsupported.keys().filter(|k| !matches!(k.as_str(), "DIMASSOC" | "GROUP")).cloned());
+            p.kept.extend(report.unsupported.keys().filter(|k| !matches!(k.as_str(), "DIMASSOC" | "BREAKDATA" | "GROUP")).cloned());
         }
         let mut back = vec!["dynamic blocks", "multileaders", "tables"];
         if data.len() < 24 << 20 {

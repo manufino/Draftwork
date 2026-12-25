@@ -1610,3 +1610,13 @@ str	Arc length symbol	弧長記号
 str	Preceding dimension text	寸法値の前
 str	Above dimension text	寸法値の上
 str	Jog angle of radius dimensions	半径寸法の折り曲げ角度
+str	Breaks dimension lines where objects cross them	オブジェクトが交差する位置で寸法線を切断します
+str	Select dimension to add/remove break	切断を追加/削除する寸法を選択
+str	Select object to break dimension	寸法を切断するオブジェクトを選択
+str	Auto	自動
+str	Manual	手動
+str	Select a dimension.	寸法を選択してください。
+str	The object does not cross the dimension.	オブジェクトは寸法と交差していません。
+str	Dimension\nBreak	寸法\n切断
+str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK: オブジェクトが交差する位置で寸法線を切断します
+str	Break size	切断サイズ

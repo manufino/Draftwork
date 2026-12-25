@@ -398,6 +398,14 @@ pub fn paint(painter: &Painter, rect: Rect, name: &str, dark: bool) {
                 _ => p.text((0.5, 0.48), "T", 0.3, YEL),
             }
         }
+        "dimbreak" => {
+            // A dimension line cut where a line crosses it.
+            p.line((0.1, 0.25), (0.1, 0.75), FG);
+            p.line((0.9, 0.25), (0.9, 0.75), FG);
+            p.line((0.1, 0.5), (0.4, 0.5), BLUE);
+            p.line((0.6, 0.5), (0.9, 0.5), BLUE);
+            p.line((0.5, 0.12), (0.5, 0.88), YEL);
+        }
         "dimreassoc" | "dimdisassoc" => {
             p.line((0.1, 0.3), (0.9, 0.3), BLUE);
             p.line((0.1, 0.2), (0.1, 0.75), FG);

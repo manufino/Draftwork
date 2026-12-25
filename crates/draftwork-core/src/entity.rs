@@ -824,6 +824,18 @@ pub struct Dimension {
     pub arc_partial: bool,
     /// Arc length with a leader to the arc (DIMARC Leader).
     pub arc_leader: bool,
+    /// Where its lines are broken (DIMBREAK).
+    pub breaks: Vec<DimBreak>,
+}
+
+/// A break of the lines of a dimension (DIMBREAK).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DimBreak {
+    /// Where an object of the model space crosses them, as wide as the break size of
+    /// the style.
+    Object(EntityId),
+    /// Between two points, on the line nearest to them.
+    Manual(Point2, Point2),
 }
 
 /// Per-dimension overrides of the dimension style; `None` uses the style value.

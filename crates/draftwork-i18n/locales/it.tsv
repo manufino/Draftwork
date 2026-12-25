@@ -1839,3 +1839,13 @@ str	Arc length symbol	Simbolo lunghezza arco
 str	Preceding dimension text	Prima del testo di quota
 str	Above dimension text	Sopra il testo di quota
 str	Jog angle of radius dimensions	Angolo della spezzata nelle quote di raggio
+str	Breaks dimension lines where objects cross them	Interrompe le linee di quota dove gli oggetti le attraversano
+str	Select dimension to add/remove break	Selezionare quota per aggiunta/rimozione interruzione
+str	Select object to break dimension	Selezionare oggetto di cui interrompere la quota
+str	Auto	Auto
+str	Manual	Manuale
+str	Select a dimension.	Selezionare una quota.
+str	The object does not cross the dimension.	L'oggetto non attraversa la quota.
+str	Dimension\nBreak	Interruzione\nquota
+str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK: interrompe le linee di quota dove gli oggetti le attraversano
+str	Break size	Dimensione interruzione

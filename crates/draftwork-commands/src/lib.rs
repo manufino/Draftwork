@@ -99,6 +99,7 @@ pub fn default_registry() -> Registry {
         cmd!("DIMEDIT", ["DED", "DIMED"], "Edits dimension text and extension lines", DimEditCmd::default()),
         cmd!("DIMTEDIT", ["DIMTED"], "Moves and rotates dimension text", DimTextEditCmd::default()),
         cmd!("DIMSPACE", [], "Equal spacing between linear dimensions", DimSpaceCmd::default()),
+        cmd!("DIMBREAK", [], "Breaks dimension lines where objects cross them", DimBreakCmd::default()),
         cmd!("DIMASSOC", [], "New dimensions follow the objects or not", DimAssocCmd),
         cmd!("DIMDISASSOCIATE", ["DDA"], "Dimensions no longer follow the objects", DimTieCmd::default()),
         cmd!("DIMREASSOCIATE", ["DRE"], "Dimensions follow the objects their points lie on", DimTieCmd::tie()),

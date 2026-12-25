@@ -127,12 +127,10 @@ pub fn dimstyle(r: &Rec, full: &Rec, ctx: &Ctx) -> Vec<u8> {
     };
     let arc_symbol = xdata(DIMSTYLE_XDATA[0], 1070, 1).and_then(|v| v.parse::<i16>().ok()).unwrap_or(0);
     let jog_angle = xdata(DIMSTYLE_XDATA[1], 1040, 0).and_then(|v| v.parse::<f64>().ok()).unwrap_or(std::f64::consts::FRAC_PI_4);
-    let eed: Vec<(u64, Vec<u8>)> = if r2007() {
-        vec![]
-    } else {
-        let kept: Vec<u64> = DIMSTYLE_XDATA.iter().filter_map(|a| ctx.appids.get(&a.to_uppercase()).copied()).collect();
-        super::enc::eed(full, ctx).into_iter().filter(|(h, _)| kept.contains(h)).collect()
-    };
+    // The break size is xdata in every version.
+    let apps: &[&str] = if r2007() { &[] } else { &DIMSTYLE_XDATA };
+    let kept: Vec<u64> = apps.iter().chain(&["ACAD_DSTYLE_DIMBREAK"]).filter_map(|a| ctx.appids.get(&a.to_uppercase()).copied()).collect();
+    let eed: Vec<(u64, Vec<u8>)> = super::enc::eed(full, ctx).into_iter().filter(|(h, _)| kept.contains(h)).collect();
     let mut o = super::enc::start_eed(69, r.handle(), &eed);
     table_entry(&mut o, r);
     let d = &mut o.d;
@@ -346,6 +344,58 @@ pub fn dictionary(r: &Rec, typ: u16) -> Vec<u8> {
 }
 
 /// What an associative dimension follows.
+/// The breaks of a dimension (BREAKDATA), as AutoCAD writes them: each one with the
+/// head of an object (no reactors, no dictionary), its kind and points, the object that
+/// makes it.
+pub fn breakdata(r: &Rec, typ: u16) -> Vec<u8> {
+    let mut o = start(typ, r.handle());
+    object_common(&mut o, r.owner(), &reactors(r));
+    let body = r.after("AcDbBreakData");
+    let mut parts: Vec<Vec<(i32, String)>> = vec![];
+    for (c, v) in &body.pairs {
+        if *c == 100 && v.trim() == "AcDbBreakPointRef" {
+            parts.push(vec![]);
+        } else if let Some(p) = parts.last_mut() {
+            p.push((*c, v.trim().to_string()));
+        }
+    }
+    o.d.bs(body.i(70, 0) as i16);
+    o.d.bl(parts.len() as i32);
+    o.h.h(4, body.h(330));
+    for p in &parts {
+        let get = |code: i32| p.iter().find(|x| x.0 == code).map(|x| x.1.as_str());
+        let f = |code: i32| get(code).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+        let i = |code: i32, def: i32| get(code).and_then(|v| v.parse::<i32>().ok()).unwrap_or(def);
+        let objects: Vec<u64> = p.iter().filter(|x| x.0 == 331).map(|x| u64::from_str_radix(&x.1, 16).unwrap_or(0)).collect();
+        o.d.bl(0); // reactors
+        if r2004() {
+            o.d.b(true); // no dictionary
+        }
+        if r2013() {
+            o.d.b(false);
+        }
+        o.d.bs(i(71, 0) as i16);
+        o.d.bs(i(72, 0) as i16);
+        o.d.bl(i(91, -1));
+        o.d.bd3([f(10), f(20), f(30)]);
+        o.d.bd3([f(11), f(21), f(31)]);
+        o.d.bl(objects.len() as i32);
+        o.h.h(4, 0); // owner
+        if !r2004() {
+            o.h.h(3, 0); // dictionary
+        }
+        for h in &objects {
+            o.h.h(4, *h);
+        }
+        if !objects.is_empty() {
+            o.d.bs(i(73, 2) as i16);
+            o.d.bl(i(92, 0));
+            o.d.bs(0);
+        }
+    }
+    finish(o)
+}
+
 pub fn dimassoc(r: &Rec, typ: u16) -> Vec<u8> {
     let mut o = start(typ, r.handle());
     object_common(&mut o, r.owner(), &reactors(r));
