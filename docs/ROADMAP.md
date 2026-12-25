@@ -257,8 +257,9 @@ and automation.
    insertion points, intersections, points on curves), kept in DXF and DWG. DIMARC
    (arcs and arc segments of polylines; whole, partial, with a leader), kept in DXF and
    DWG 2000 to 2018 with those of AutoCAD; DIMJOGGED (jogged radii, the jog at 45°
-   as AutoCAD draws it), kept the same way. Missing: arc length and jogged dimensions
-   tied to their arc, the arc symbol above the text or none (DIMARCSYM), the jog angle
+   as AutoCAD draws it), kept the same way; both tied to their arc or circle and
+   following it, in DXF and DWG as AutoCAD ties them. Missing: arc length dimensions
+   tied to arc segments of polylines, the arc symbol above the text or none (DIMARCSYM), the jog angle
    of the style (DIMJOGANG), DIMBREAK; associations in layouts, with objects
    inside blocks, of angles between two lines and of points that are not where their
    dimension is (reported when the file is opened, lost when saving); per-dimension

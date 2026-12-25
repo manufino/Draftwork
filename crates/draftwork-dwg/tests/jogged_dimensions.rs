@@ -29,6 +29,11 @@ fn jogs(d: &Document) -> Vec<Jog> {
     v
 }
 
+/// How many jogged radii follow a circle or an arc.
+fn tied(d: &Document) -> usize {
+    d.entities().filter(|e| matches!(&e.kind, EntityKind::Dimension(x) if x.dim_type == DimensionType::JoggedRadius && x.assoc.len() == 1)).count()
+}
+
 fn out() -> std::path::PathBuf {
     std::env::var_os("DRAFTWORK_OUT").map(Into::into).unwrap_or_else(std::env::temp_dir)
 }
@@ -40,12 +45,14 @@ fn check(doc: &Document, name: &str, want: &[Jog]) {
         let (r, _, _) = draftwork_dwg::read_file(&path).unwrap();
         assert!(r.dropped.is_empty(), "{name} {v:?} {:?}", r.dropped);
         assert_eq!(jogs(&r), want, "{name} {v:?}");
+        assert_eq!(tied(&r), tied(doc), "{name} {v:?}");
         if std::env::var_os("DRAFTWORK_OUT").is_none() {
             let _ = std::fs::remove_file(&path);
         }
     }
     let (r, _) = draftwork_dxf::read_bytes(draftwork_dxf::write_string(doc).as_bytes()).unwrap();
     assert_eq!(jogs(&r), want, "{name} DXF");
+    assert_eq!(tied(&r), tied(doc), "{name} DXF");
 }
 
 #[test]
@@ -57,6 +64,9 @@ fn jogged_dimensions_of_autocad() {
     for f in ["jogged_2000.dwg", "jogged_2007.dwg", "jogged_2018.dwg"] {
         let (d, _, _) = draftwork_dwg::read_file(format!("{}/tests/data/{f}", env!("CARGO_MANIFEST_DIR"))).unwrap();
         assert_eq!(jogs(&d), want, "{f}");
+        // Tied to their circle and arc, as AutoCAD tied them.
+        assert!(d.dropped.is_empty(), "{f} {:?}", d.dropped);
+        assert_eq!(tied(&d), 2, "{f}");
         check(&d, &format!("kept_{f}"), &want);
         let mut drawn = d.clone();
         assert_eq!(drawn.regenerate_dimensions(|x| x.dim_type == DimensionType::JoggedRadius), 2);

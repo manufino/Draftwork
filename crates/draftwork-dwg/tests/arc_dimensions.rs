@@ -26,6 +26,20 @@ fn arcs(d: &Document) -> Vec<(i64, (i64, i64), (i64, i64), (i64, i64), bool, boo
     v
 }
 
+/// The kinds of points (DIMASSOC codes) every arc length dimension is tied to, by
+/// measurement.
+fn ties(d: &Document) -> Vec<(i64, Vec<i64>)> {
+    let mut v: Vec<_> = d
+        .entities()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Dimension(x) if x.dim_type == DimensionType::ArcLength => Some(((x.measurement * 1000.0).round() as i64, x.assoc.iter().map(|r| r.kind.code()).collect())),
+            _ => None,
+        })
+        .collect();
+    v.sort();
+    v
+}
+
 fn data(name: &str) -> String {
     format!("{}/tests/data/{name}", env!("CARGO_MANIFEST_DIR"))
 }
@@ -41,6 +55,10 @@ fn arc_dimensions_of_autocad() {
     for f in ["arc_dims_2000.dwg", "arc_dims_2007.dwg", "arc_dims_2018.dwg"] {
         let (d, _, _) = draftwork_dwg::read_file(data(f)).unwrap();
         assert_eq!(arcs(&d), expected, "{f}");
+        // Tied to their arcs as AutoCAD tied them: ends (or points) and center.
+        assert!(d.dropped.is_empty(), "{f} {:?}", d.dropped);
+        let tied = vec![(10472, vec![13, 1, 3]), (20944, vec![10, 10, 3]), (31416, vec![13, 1, 3])];
+        assert_eq!(ties(&d), tied, "{f}");
         // Written again, untouched and drawn again by Draftwork.
         let mut drawn = d.clone();
         drawn.regenerate_dimensions(|x| x.dim_type == DimensionType::ArcLength);
@@ -51,12 +69,14 @@ fn arc_dimensions_of_autocad() {
                 let (r, _, _) = draftwork_dwg::read_file(&path).unwrap();
                 assert!(r.dropped.is_empty(), "{f} {what} {v:?} {:?}", r.dropped);
                 assert_eq!(arcs(&r), expected, "{f} {what} {v:?}");
+                assert_eq!(ties(&r), tied, "{f} {what} {v:?}");
                 if std::env::var_os("DRAFTWORK_OUT").is_none() {
                     let _ = std::fs::remove_file(&path);
                 }
             }
             let (r, _) = draftwork_dxf::read_bytes(draftwork_dxf::write_string(doc).as_bytes()).unwrap();
             assert_eq!(arcs(&r).len(), 3, "{f} {what} DXF");
+            assert_eq!(ties(&r), tied, "{f} {what} DXF");
         }
     }
 }

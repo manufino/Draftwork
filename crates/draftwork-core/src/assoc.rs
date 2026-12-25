@@ -158,7 +158,8 @@ fn on_curve(k: &EntityKind, r: &DimRef) -> Option<Point2> {
 fn slots(d: &Dimension) -> Vec<(u8, Point2)> {
     match d.dim_type {
         DimensionType::Linear | DimensionType::Aligned => vec![(0, d.def_point2), (1, d.def_point3)],
-        DimensionType::Angular3Point => vec![(0, d.def_point2), (1, d.def_point3), (2, d.def_point4)],
+        // The ends of an arc length are on the arc, its center (def_point4) the third.
+        DimensionType::Angular3Point | DimensionType::ArcLength => vec![(0, d.def_point2), (1, d.def_point3), (2, d.def_point4)],
         DimensionType::Ordinate => vec![(1, d.def_point2)],
         _ => vec![],
     }
@@ -167,7 +168,7 @@ fn slots(d: &Dimension) -> Vec<(u8, Point2)> {
 /// Center of a radius or diameter dimension.
 fn circle_of(d: &Dimension) -> Option<(Point2, f64)> {
     match d.dim_type {
-        DimensionType::Radius => Some((d.definition_point, d.definition_point.distance(d.def_point2))),
+        DimensionType::Radius | DimensionType::JoggedRadius => Some((d.definition_point, d.definition_point.distance(d.def_point2))),
         DimensionType::Diameter => {
             let c = d.definition_point.midpoint(d.def_point2);
             Some((c, c.distance(d.def_point2)))
@@ -229,6 +230,9 @@ impl Document {
                 .into_iter()
                 .collect();
         }
+        if d.dim_type == DimensionType::ArcLength {
+            return self.arc_references(d);
+        }
         slots(d)
             .into_iter()
             .filter_map(|(slot, p)| {
@@ -250,6 +254,39 @@ impl Document {
                 best.map(|b| b.1)
             })
             .collect()
+    }
+
+    /// The references of an arc length dimension: the arc it measures (its center and
+    /// radius), at its ends or, for a part of it, at the angles of the part, as
+    /// AutoCAD ties them.
+    fn arc_references(&self, d: &Dimension) -> Vec<DimRef> {
+        let c = d.def_point4;
+        let radius = c.distance(d.def_point2);
+        let tol = tolerance(c) + radius * 1e-9;
+        let (a1, a2) = ((d.def_point2 - c).angle(), (d.def_point3 - c).angle());
+        let on = |a: &Arc| {
+            let sweep = normalize_angle(a.end_angle - a.start_angle);
+            let inside = |t: f64| normalize_angle(t - a.start_angle) <= sweep + 1e-9 || normalize_angle(a.start_angle - t) <= 1e-9;
+            near(a.center, c) && (a.radius - radius).abs() <= tol && inside(a1) && inside(a2)
+        };
+        let p = d.def_point2;
+        let Some((id, arc)) = self.query(&BBox::new(p, p).inflate(tol)).into_iter().rev().find_map(|id| match &self.entity(id)?.kind {
+            EntityKind::Arc(a) if on(a) => Some((id, *a)),
+            _ => None,
+        }) else {
+            return vec![];
+        };
+        let end = |slot: u8, p: Point2, t: f64| {
+            let (kind, param) = if slot == 0 && near(p, arc.start_point()) {
+                (PointRef::Start, arc.start_angle)
+            } else if slot == 1 && near(p, arc.end_point()) {
+                (PointRef::End, arc.end_angle)
+            } else {
+                (PointRef::Near, t)
+            };
+            DimRef { slot, id, other: None, kind, segment: 0, param }
+        };
+        vec![end(0, d.def_point2, a1), end(1, d.def_point3, a2), DimRef { slot: 2, id, other: None, kind: PointRef::Center, segment: 0, param: 0.0 }]
     }
 
     /// Where a reference is now.
@@ -339,7 +376,36 @@ impl Document {
                     n.text_mid_point += n.def_point4 - d.def_point4;
                 }
             }
-            DimensionType::Angular | DimensionType::ArcLength | DimensionType::JoggedRadius => {}
+            DimensionType::JoggedRadius => {
+                let found = d.assoc.iter().find_map(|r| circle(&self.entity(r.id)?.kind));
+                if let (Some((c0, _)), Some((c, r))) = (circle_of(d), found) {
+                    let dir = (d.def_point2 - c0).normalize();
+                    let dir = if dir.length() == 0.0 { Vec2::X } else { dir };
+                    n.definition_point = c;
+                    n.def_point2 = c + dir * r;
+                    if !own {
+                        // The shown center and the jog move with the center, the text
+                        // with the point on the arc.
+                        n.def_point3 += c - c0;
+                        n.def_point4 += c - c0;
+                        n.text_mid_point += n.def_point2 - d.def_point2;
+                    }
+                }
+            }
+            DimensionType::ArcLength => {
+                n.def_point2 = at(0).unwrap_or(d.def_point2);
+                n.def_point3 = at(1).unwrap_or(d.def_point3);
+                n.def_point4 = at(2).unwrap_or(d.def_point4);
+                if !own {
+                    // The dimension arc keeps its distance from the arc.
+                    let (c0, c) = (d.def_point4, n.def_point4);
+                    let grown = c.distance(n.def_point2) - c0.distance(d.def_point2);
+                    let v = d.definition_point - c0;
+                    let len = v.length();
+                    n.definition_point = if len > 0.0 { c + v * ((len + grown).max(0.0) / len) } else { c };
+                }
+            }
+            DimensionType::Angular => {}
         }
         n
     }
@@ -501,6 +567,39 @@ mod tests {
         });
         assert!((dim(&d, r).measurement - 25.0).abs() < 1e-9 && (dim(&d, m).measurement - 50.0).abs() < 1e-9);
         assert!(dim(&d, r).text_mid_point.approx_eq(p(145.0, 0.0), 1e-9));
+    }
+
+    /// Arc lengths follow their arc, whole or in part; jogged radii their circle.
+    #[test]
+    fn arc_lengths_and_jogged_radii_follow() {
+        use std::f64::consts::PI;
+        let mut d = Document::new();
+        let arc = |c: Point2, r: f64| EntityKind::Arc(Arc { center: c, radius: r, start_angle: 0.0, end_angle: PI });
+        let a = d.add(Entity::new(Arc { center: p(0.0, 0.0), radius: 10.0, start_angle: 0.0, end_angle: PI }));
+        let whole = d.create_dimension(DimGeom::ArcLength { center: p(0.0, 0.0), radius: 10.0, a1: 0.0, a2: PI, arc_point: p(0.0, 15.0), partial: false, leader: false });
+        let part = d.create_dimension(DimGeom::ArcLength { center: p(0.0, 0.0), radius: 10.0, a1: PI / 4.0, a2: PI / 2.0, arc_point: p(0.0, 20.0), partial: true, leader: false });
+        let kinds = |m| dim(&d, m).assoc.iter().map(|r| r.kind).collect::<Vec<_>>();
+        assert_eq!(kinds(whole), [PointRef::Start, PointRef::End, PointRef::Center]);
+        assert_eq!(kinds(part), [PointRef::Near, PointRef::Near, PointRef::Center]);
+        // Moved and made larger: the whole arc and its part follow, at their distance.
+        edit(&mut d, |d| {
+            d.modify(a, |e| e.kind = arc(p(100.0, 0.0), 20.0));
+        });
+        let (w, q) = (dim(&d, whole), dim(&d, part));
+        assert!((w.measurement - 20.0 * PI).abs() < 1e-9 && (q.measurement - 20.0 * PI / 4.0).abs() < 1e-9, "{w:?} {q:?}");
+        assert!(w.definition_point.approx_eq(p(100.0, 25.0), 1e-9) && q.def_point4.approx_eq(p(100.0, 0.0), 1e-9), "{w:?}");
+        d.undo();
+        assert!((dim(&d, whole).measurement - 10.0 * PI).abs() < 1e-9);
+        // A jogged radius: its center, shown center, jog and text go with the circle.
+        let c = d.add(Entity::new(Circle { center: p(0.0, 100.0), radius: 50.0 }));
+        let j = d.create_dimension(DimGeom::JoggedRadius { center: p(0.0, 100.0), chord: p(50.0, 100.0), shown: p(30.0, 80.0), jog: p(40.0, 90.0), text_point: p(45.0, 100.0) });
+        assert_eq!(dim(&d, j).assoc.len(), 1);
+        edit(&mut d, |d| {
+            d.modify(c, |e| e.kind = EntityKind::Circle(Circle { center: p(10.0, 100.0), radius: 60.0 }));
+        });
+        let x = dim(&d, j);
+        assert!((x.measurement - 60.0).abs() < 1e-9 && x.def_point2.approx_eq(p(70.0, 100.0), 1e-9), "{x:?}");
+        assert!(x.def_point3.approx_eq(p(40.0, 80.0), 1e-9) && x.text_mid_point.approx_eq(p(65.0, 100.0), 1e-9), "{x:?}");
     }
 
     #[test]
