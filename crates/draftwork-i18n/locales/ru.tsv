@@ -1646,3 +1646,8 @@ str	Extension line color	Цвет выносных линий
 str	First arrowhead	Первая стрелка
 str	Second arrowhead	Вторая стрелка
 str	Leader arrowhead	Стрелка выноски
+str	Fraction format	Формат дробей
+str	Horizontal	Горизонтальный
+str	Diagonal	Диагональный
+str	Not stacked	Без надстройки
+str	Fraction height scale	Масштаб высоты дробей

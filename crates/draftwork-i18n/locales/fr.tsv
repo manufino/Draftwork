@@ -1646,3 +1646,8 @@ str	Extension line color	Couleur des lignes d'attache
 str	First arrowhead	Première flèche
 str	Second arrowhead	Deuxième flèche
 str	Leader arrowhead	Flèche de ligne de repère
+str	Fraction format	Format des fractions
+str	Horizontal	Horizontal
+str	Diagonal	Diagonal
+str	Not stacked	Non empilée
+str	Fraction height scale	Échelle de hauteur des fractions

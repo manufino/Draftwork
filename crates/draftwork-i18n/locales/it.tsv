@@ -1877,3 +1877,8 @@ str	Extension line color	Colore linee di estensione
 str	First arrowhead	Prima freccia
 str	Second arrowhead	Seconda freccia
 str	Leader arrowhead	Freccia della direttrice
+str	Fraction format	Formato frazione
+str	Horizontal	Orizzontale
+str	Diagonal	Diagonale
+str	Not stacked	Non impilata
+str	Fraction height scale	Scala altezza frazione

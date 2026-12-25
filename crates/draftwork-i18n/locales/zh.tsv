@@ -1646,3 +1646,8 @@ str	Extension line color	尺寸界线颜色
 str	First arrowhead	第一个箭头
 str	Second arrowhead	第二个箭头
 str	Leader arrowhead	引线箭头
+str	Fraction format	分数格式
+str	Horizontal	水平
+str	Diagonal	对角
+str	Not stacked	不堆叠
+str	Fraction height scale	分数高度比例

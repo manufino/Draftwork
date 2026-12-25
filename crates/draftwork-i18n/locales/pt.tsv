@@ -1646,3 +1646,8 @@ str	Extension line color	Cor das linhas de extensão
 str	First arrowhead	Primeira seta
 str	Second arrowhead	Segunda seta
 str	Leader arrowhead	Seta da linha de chamada
+str	Fraction format	Formato de fração
+str	Horizontal	Horizontal
+str	Diagonal	Diagonal
+str	Not stacked	Não empilhada
+str	Fraction height scale	Escala de altura da fração

@@ -1646,3 +1646,8 @@ str	Extension line color	विस्तार रेखा का रंग
 str	First arrowhead	पहला तीरशीर्ष
 str	Second arrowhead	दूसरा तीरशीर्ष
 str	Leader arrowhead	लीडर तीरशीर्ष
+str	Fraction format	भिन्न प्रारूप
+str	Horizontal	क्षैतिज
+str	Diagonal	विकर्ण
+str	Not stacked	बिना स्टैक
+str	Fraction height scale	भिन्न ऊँचाई स्केल

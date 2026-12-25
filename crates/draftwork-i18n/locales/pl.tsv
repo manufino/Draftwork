@@ -1646,3 +1646,8 @@ str	Extension line color	Kolor linii pomocniczych
 str	First arrowhead	Pierwszy grot
 str	Second arrowhead	Drugi grot
 str	Leader arrowhead	Grot odnośnika
+str	Fraction format	Format ułamka
+str	Horizontal	Poziomy
+str	Diagonal	Ukośny
+str	Not stacked	Nie piętrowy
+str	Fraction height scale	Skala wysokości ułamka

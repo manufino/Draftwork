@@ -286,7 +286,9 @@ fn feet_inches(v: f64, decimals: usize, zin: u8, sep: char, frac: bool) -> Strin
         }
     }
     if show_inches {
-        s.push_str(&format!("{inch_text}\""));
+        // After the feet, less than an inch keeps its 0: 1'-0 3/4" (as AutoCAD writes it).
+        let whole = if frac && show_feet && inch_text.contains('/') && !inch_text.contains(' ') { "0 " } else { "" };
+        s.push_str(&format!("{whole}{inch_text}\""));
     }
     s
 }
@@ -647,6 +649,20 @@ pub struct DimLook {
     pub text_rotation: f64,
 }
 
+/// A measurement with a fraction ("100 1/2", "1'-0 3/4\"", "1/2"): what comes before
+/// it (without the space), its numerator and denominator, what comes after it.
+fn split_fraction(s: &str) -> Option<(String, String, String, String)> {
+    let c: Vec<char> = s.chars().collect();
+    let slash = c.iter().position(|&x| x == '/')?;
+    let start = (0..slash).rev().take_while(|&i| c[i].is_ascii_digit()).last()?;
+    let end = (slash + 1..c.len()).take_while(|&i| c[i].is_ascii_digit()).last()? + 1;
+    if start > 0 && c[start - 1] != ' ' {
+        return None;
+    }
+    let text = |r: std::ops::Range<usize>| c[r].iter().collect::<String>();
+    Some((text(0..start).trim_end().to_string(), text(start..slash), text(slash + 1..end), text(end..c.len())))
+}
+
 /// The angle between two lines (as the ends of each) that contains `p`.
 pub fn angular_between(l1: [Point2; 2], l2: [Point2; 2], p: Point2) -> Option<DimGeom> {
     let (v, _, _) = draftwork_geom::intersect::line_line(l1[0], l1[1], l2[0], l2[1])?;
@@ -672,6 +688,10 @@ pub struct DimBuild {
     pub measurement: f64,
     pub text: String,
     pub text_point: Point2,
+    /// Center and angle of the text, and the lines drawn with it (the bars of stacked
+    /// fractions): they move with it.
+    text_center: Option<(Point2, f64)>,
+    text_lines: Vec<usize>,
 }
 
 /// Angle of a text kept readable (never upside down).
@@ -685,6 +705,9 @@ struct Builder<'a> {
     out: Vec<Entity>,
     /// The linear measurement of the text being written (for the limits).
     measure: Option<f64>,
+    /// Center and angle of the main text, and the lines that are part of it.
+    center: Option<(Point2, f64)>,
+    text_lines: Vec<usize>,
 }
 
 impl Builder<'_> {
@@ -724,6 +747,51 @@ impl Builder<'_> {
         }
     }
 
+    /// A measurement with a stacked fraction, as AutoCAD draws it: the whole part on
+    /// its base line, the fraction DIMTFAC high, its numerator over a bar (DIMFRAC 0)
+    /// or before a slash (1), the denominator on the base line; centered on `base`.
+    #[allow(clippy::too_many_arguments)]
+    fn stacked(&mut self, base: Point2, v_align: VAlign, a: f64, before: &str, num: &str, den: &str, after: &str) {
+        let h = self.st.text_height * self.s();
+        let hf = h * self.st.tol_height.max(0.01);
+        let (dir, up) = (Vec2::from_angle(a), Vec2::from_angle(a).perp());
+        let line = if v_align == VAlign::Bottom { base } else { base - up * (h / 2.0) };
+        let w = |s: &str, th: f64| s.chars().count() as f64 * th * 0.72;
+        let (wn, wd) = (w(num, hf), w(den, hf));
+        let diagonal = self.st.fraction_format == 1;
+        let wf = if diagonal { wn + 0.27 * hf + wd } else { wn.max(wd) };
+        let total = w(before, h) + wf + w(after, h);
+        // Where the whole part ends and the fraction starts.
+        let x0 = line + dir * (w(before, h) - total / 2.0);
+        let color = self.st.text_color;
+        let mut put = |at: Point2, th: f64, s: &str, h_align: HAlign| {
+            if s.is_empty() {
+                return;
+            }
+            let mut t = Text::new(at, th, s);
+            t.rotation = a;
+            t.h_align = h_align;
+            t.v_align = VAlign::Baseline;
+            t.align_point = Some(at);
+            t.style = self.st.text_style.clone();
+            self.out.push(Entity::new(t).with_color(color));
+        };
+        put(x0, h, before, HAlign::Right);
+        let bar = if diagonal {
+            put(x0 + up * (1.02 * hf), hf, num, HAlign::Left);
+            put(x0 + dir * (wn + 0.27 * hf), hf, den, HAlign::Left);
+            (x0 + dir * (wn - 0.42 * hf) + up * (0.2 * hf), x0 + dir * (wn + 0.73 * hf) + up * (1.84 * hf))
+        } else {
+            let mid = x0 + dir * (wf / 2.0);
+            put(mid + up * (1.333 * hf), hf, num, HAlign::Center);
+            put(mid, hf, den, HAlign::Center);
+            (x0 + up * (1.167 * hf), x0 + dir * wf + up * (1.167 * hf))
+        };
+        put(x0 + dir * wf, h, after, HAlign::Left);
+        self.text_lines.push(self.out.len());
+        self.out.push(Entity::new(Line::new(bar.0, bar.1)).with_color(color));
+    }
+
     /// Estimated width of a dimension text (the exact width depends on the font).
     fn text_width(&self, value: &str) -> f64 {
         value.chars().count() as f64 * self.st.text_height * self.s() * 0.72
@@ -757,13 +825,20 @@ impl Builder<'_> {
             push(&mut self.out, mid - up * (th * 0.65), th, lo, HAlign::Center, self.st.text_color);
             return;
         }
-        let mut t = Text::new(base, h, value);
-        t.rotation = a;
-        t.h_align = HAlign::Center;
-        t.v_align = v_align;
-        t.align_point = Some(base);
-        t.style = self.st.text_style.clone();
-        self.out.push(Entity::new(t).with_color(self.st.text_color));
+        self.center = Some((if v_align == VAlign::Bottom { base + up * (h / 2.0) } else { base }, a));
+        // A stacked fraction of the measurement (DIMFRAC 0 and 1), as AutoCAD writes it.
+        let stack = self.measure.is_some() && self.st.fraction_format != 2 && matches!(self.st.unit, LinearUnit::Architectural | LinearUnit::Fractional);
+        if let Some((before, num, den, after)) = split_fraction(value).filter(|_| stack) {
+            self.stacked(base, v_align, a, &before, &num, &den, &after);
+        } else {
+            let mut t = Text::new(base, h, value);
+            t.rotation = a;
+            t.h_align = HAlign::Center;
+            t.v_align = v_align;
+            t.align_point = Some(base);
+            t.style = self.st.text_style.clone();
+            self.out.push(Entity::new(t).with_color(self.st.text_color));
+        }
         if self.st.tolerance && !(self.st.tol_plus == 0.0 && self.st.tol_minus == 0.0) {
             // Tolerances: "±t" when symmetric, otherwise stacked "+tp" / "-tm".
             let half = self.text_width(value) / 2.0 + h * 0.15;
@@ -808,15 +883,15 @@ pub fn build_look(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, lo
         }
         _ => None,
     });
-    let Some((center, angle)) = first else { return b };
+    let Some((center, angle)) = b.text_center.or(first) else { return b };
     let turn = if look.text_rotation != 0.0 { readable(look.text_rotation) - angle } else { 0.0 };
     let to = look.text_at.unwrap_or(center);
     if turn != 0.0 || to != center {
         let t = draftwork_geom::Affine2::translation(Point2::ZERO - center)
             .then(&draftwork_geom::Affine2::rotation(turn))
             .then(&draftwork_geom::Affine2::translation(to - Point2::ZERO));
-        for e in &mut b.entities {
-            if matches!(e.kind, EntityKind::Text(_)) {
+        for (i, e) in b.entities.iter_mut().enumerate() {
+            if matches!(e.kind, EntityKind::Text(_)) || b.text_lines.contains(&i) {
                 e.kind.transform(&t);
             }
         }
@@ -828,7 +903,7 @@ pub fn build_look(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, lo
 }
 
 fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, oblique: f64) -> DimBuild {
-    let mut b = Builder { st, out: vec![], measure: None };
+    let mut b = Builder { st, out: vec![], measure: None, center: None, text_lines: vec![] };
     let s = b.s();
     let (measurement, text, text_point) = match *geom {
         DimGeom::Linear { p1, p2, line_point, angle, .. } => {
@@ -1050,7 +1125,7 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
             (value, txt, at)
         }
     };
-    DimBuild { entities: b.out, measurement, text, text_point }
+    DimBuild { entities: b.out, measurement, text, text_point, text_center: b.center, text_lines: b.text_lines }
 }
 
 /// Vertex of an angular dimension (origin for the other kinds).
@@ -1728,6 +1803,51 @@ mod tests {
         let st = DimStyle::iso25("ISO-25");
         let b = build(&st, &DimGeom::Angular { vertex: Point2::ZERO, a1: 0.0, a2: FRAC_PI_2, arc_point: Point2::new(10.0, 10.0) }, None);
         assert_eq!(b.text, "90°");
+    }
+
+    /// DIMFRAC: stacked fractions as AutoCAD draws them (its numbers, exploded).
+    #[test]
+    fn stacked_fractions() {
+        let mut st = DimStyle::iso25("ISO-25");
+        st.unit = LinearUnit::Fractional;
+        st.decimals = 3;
+        let g = |l: f64| DimGeom::Linear { p1: Point2::ZERO, p2: Point2::new(l, 0.0), line_point: Point2::new(0.0, 20.0), angle: 0.0, aligned: false };
+        let parts = |st: &DimStyle, l: f64| {
+            let b = build(st, &g(l), None);
+            let texts: Vec<(String, f64, f64, f64)> = b.entities.iter().filter_map(|e| match &e.kind {
+                EntityKind::Text(t) => Some((t.value.clone(), t.height, t.insert.y, t.insert.x)),
+                _ => None,
+            }).collect();
+            let bars: Vec<Line> = b.entities.iter().filter_map(|e| match &e.kind {
+                EntityKind::Line(l) if l.start.y > 20.0 => Some(*l),
+                _ => None,
+            }).collect();
+            (texts, bars, b.text)
+        };
+        // Horizontal: the denominator on the base line, the numerator 1.333 heights
+        // over it, the bar at 1.167 (AutoCAD: 20.668, 24.011, 23.595 with txt.shx).
+        let (t, bars, text) = parts(&st, 100.5);
+        assert_eq!(text, "100 1/2");
+        let y = |v: &str| t.iter().find(|x| x.0 == v).unwrap().2;
+        assert_eq!(t.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["100", "1", "2"]);
+        let base = y("100");
+        assert!((y("2") - base).abs() < 1e-9 && (y("1") - base - 3.3325).abs() < 1e-9 && (bars[0].start.y - base - 2.9175).abs() < 1e-9, "{t:?} {bars:?}");
+        assert!((base - 20.625).abs() < 1e-9);
+        // Diagonal: a slash between them.
+        st.fraction_format = 1;
+        let (t, bars, _) = parts(&st, 100.375);
+        assert!(t.len() == 3 && bars.len() == 1 && bars[0].end.y - bars[0].start.y > 3.0, "{t:?} {bars:?}");
+        // Not stacked: one text.
+        st.fraction_format = 2;
+        let (t, bars, _) = parts(&st, 100.5);
+        assert!(t.len() == 1 && t[0].0 == "100 1/2" && bars.is_empty());
+        // Architectural, the fraction half high (DIMTFAC 0.5): the inch mark after it.
+        st.fraction_format = 0;
+        st.unit = LinearUnit::Architectural;
+        st.tol_height = 0.5;
+        let (t, _, text) = parts(&st, 12.75);
+        assert_eq!(text, "1'-0 3/4\"");
+        assert_eq!(t.iter().map(|x| (x.0.as_str(), x.1)).collect::<Vec<_>>(), [("1'-0", 2.5), ("3", 1.25), ("4", 1.25), ("\"", 2.5)]);
     }
 
     /// DIMJUST: the text next to an extension line or along it, as AutoCAD places it.

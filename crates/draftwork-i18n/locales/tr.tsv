@@ -1646,3 +1646,8 @@ str	Extension line color	Uzatma çizgisi rengi
 str	First arrowhead	Birinci ok ucu
 str	Second arrowhead	İkinci ok ucu
 str	Leader arrowhead	Kılavuz ok ucu
+str	Fraction format	Kesir biçimi
+str	Horizontal	Yatay
+str	Diagonal	Çapraz
+str	Not stacked	Yığılmamış
+str	Fraction height scale	Kesir yükseklik ölçeği

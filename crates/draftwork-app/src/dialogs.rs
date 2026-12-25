@@ -2045,6 +2045,21 @@ fn dimstyle_manager(app: &mut DraftworkApp, ui: &mut Ui) {
                         // prefix/suffix (DIMLUNIT, DIMDEC, DIMZIN, DIMLFAC, DIMRND, DIMPOST).
                         unit_combo(ui, "dim_lunit", &mut st.unit);
                         precision_row(ui, st.unit, &mut st.decimals);
+                        // Fractions (DIMFRAC) and their height (DIMTFAC, also of the tolerances).
+                        let fractions = st.unit.uses_fractions();
+                        ui.add_enabled_ui(fractions, |ui| ui.label(t!("Fraction format")));
+                        let kinds = ["Horizontal", "Diagonal", "Not stacked"];
+                        ui.add_enabled_ui(fractions, |ui| {
+                            ComboBox::from_id_salt("dim_frac").selected_text(t!(kinds[st.fraction_format.clamp(0, 2) as usize])).show_ui(ui, |ui| {
+                                for (i, k) in kinds.iter().enumerate() {
+                                    ui.selectable_value(&mut st.fraction_format, i as i64, t!(k));
+                                }
+                            });
+                        });
+                        ui.end_row();
+                        ui.add_enabled_ui(fractions, |ui| ui.label(t!("Fraction height scale")));
+                        ui.add_enabled(fractions, DragValue::new(&mut st.tol_height).speed(0.01).range(0.1..=4.0).max_decimals(2));
+                        ui.end_row();
                         ui.label(t!("Decimal separator"));
                         ui.horizontal(|ui| {
                             ui.radio_value(&mut st.decimal_separator, ',', t!("Comma"));

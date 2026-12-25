@@ -1646,3 +1646,8 @@ str	Extension line color	補助線の色
 str	First arrowhead	1 番目の矢印
 str	Second arrowhead	2 番目の矢印
 str	Leader arrowhead	引出線の矢印
+str	Fraction format	分数の形式
+str	Horizontal	水平
+str	Diagonal	斜め
+str	Not stacked	スタックしない
+str	Fraction height scale	分数の高さの尺度

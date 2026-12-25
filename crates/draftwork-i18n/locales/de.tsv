@@ -1646,3 +1646,8 @@ str	Extension line color	Farbe der Hilfslinien
 str	First arrowhead	Erste Pfeilspitze
 str	Second arrowhead	Zweite Pfeilspitze
 str	Leader arrowhead	Führungslinien-Pfeilspitze
+str	Fraction format	Bruchformat
+str	Horizontal	Horizontal
+str	Diagonal	Diagonal
+str	Not stacked	Nicht gestapelt
+str	Fraction height scale	Bruchhöhe skalieren

@@ -1646,3 +1646,8 @@ str	Extension line color	치수보조선 색상
 str	First arrowhead	첫 번째 화살촉
 str	Second arrowhead	두 번째 화살촉
 str	Leader arrowhead	지시선 화살촉
+str	Fraction format	분수 형식
+str	Horizontal	수평
+str	Diagonal	대각선
+str	Not stacked	스택 안 함
+str	Fraction height scale	분수 높이 축척
