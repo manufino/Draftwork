@@ -482,8 +482,33 @@ pub fn explode_entity(doc: &Document, e: &Entity) -> Option<Vec<Entity>> {
             // Fractions and heights: texts and the bars of the fractions, as AutoCAD
             // explodes them.
             if let Some(l) = doc.mtext_layout(m) {
-                let texts = l.texts.into_iter().map(|t| Entity::new(t).with_props_of(e));
-                return Some(texts.chain(l.bars.into_iter().map(|[a, b]| Entity::new(Line::new(a, b)).with_props_of(e))).collect());
+                let mut out = vec![];
+                for p in l.pieces {
+                    let mut t = p.text;
+                    // Lines of the text as codes of a text (AutoCAD).
+                    for (on, code) in [(p.strike, "%%K"), (p.overline, "%%O"), (p.underline, "%%U")] {
+                        if on {
+                            t.value.insert_str(0, code);
+                        }
+                    }
+                    if p.h_frac > 0.0 {
+                        t.h_align = if p.h_frac < 1.0 { HAlign::Center } else { HAlign::Right };
+                        t.align_point = Some(t.insert);
+                    }
+                    let mut ne = Entity::new(t).with_props_of(e);
+                    if let Some(c) = p.color.filter(|c| *c != draftwork_core::color::Color::ByBlock) {
+                        ne.color = c;
+                    }
+                    out.push(ne);
+                }
+                for ([a, b], c) in l.lines {
+                    let mut ne = Entity::new(Line::new(a, b)).with_props_of(e);
+                    if let Some(c) = c.filter(|c| *c != draftwork_core::color::Color::ByBlock) {
+                        ne.color = c;
+                    }
+                    out.push(ne);
+                }
+                return Some(out);
             }
             let lines = m.plain_lines();
             let step = m.height * draftwork_core::geometry::MTEXT_LINE_FACTOR * m.line_spacing;

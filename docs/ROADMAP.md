@@ -271,10 +271,12 @@ and automation.
    Missing: associations in layouts, crossings of objects inside blocks, objects of a
    block edited in place, and points that are not where their
    dimension is (reported when the file is opened, lost when saving); FIELD in texts
-   (date, file name, area...); the other formatting of multiline texts (fonts,
-   colors, widths, tracking, underline).
+   (date, file name, area...); multiline texts wrapped in their width, oblique
+   texts drawn slanted, the fonts of exploded multiline texts (AutoCAD makes a text
+   style for each).
    Stacked fractions of multiline texts (over a bar, diagonal, tolerance) and their
-   heights, laid out as AutoCAD lays them out, also when exploded.
+   formatting (heights, colors, fonts, widths, tracking, obliquing, underline,
+   overline, strikethrough), laid out as AutoCAD lays them out, also when exploded.
    A text moved by hand (DIMTMOVE: the dimension line with it, a leader, the text
    alone) as AutoCAD draws it. Horizontal text of the styles (DIMTIH, DIMTOH: horizontal, aligned, ISO) as AutoCAD
    places it, with the horizontal line of radii, diameters and texts outside.

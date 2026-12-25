@@ -1,44 +1,97 @@
 // SPDX-License-Identifier: LicenseRef-Apache-2.0-with-Commons-Clause
 // Copyright 2026 Manuel Finessi. See LICENSE.
-//! Multiline texts with stacked fractions (`\S`) and heights (`\H`), laid out as
+//! Multiline texts with their formatting (stacked fractions, heights, colors, fonts,
+//! widths, tracking, obliquing, underline, overline, strikethrough), laid out as
 //! AutoCAD lays them out (its numbers, measured on its exploded texts).
 
+use crate::color::Color;
 use crate::document::Document;
 use crate::entity::{MText, Text};
 use crate::geometry::TextFrame;
 use draftwork_geom::{Point2, Vec2};
+use std::sync::Arc;
+
+/// The formatting in use at a point of a multiline text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Format {
+    pub height: f64,
+    /// `None`: the color of the text.
+    pub color: Option<Color>,
+    /// Font file (`timesbd.ttf`, `romans.shx`); `None`: that of the text style.
+    pub font: Option<String>,
+    pub width: f64,
+    /// Obliquing angle in degrees.
+    pub oblique: f64,
+    pub tracking: f64,
+    pub underline: bool,
+    pub overline: bool,
+    pub strike: bool,
+}
+
+impl Format {
+    fn new(height: f64) -> Self {
+        Format { height, color: None, font: None, width: 1.0, oblique: 0.0, tracking: 1.0, underline: false, overline: false, strike: false }
+    }
+}
 
 /// A piece of a line of a multiline text.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
-    /// Text of one height (`%%` codes kept).
-    Text { text: String, height: f64 },
+    /// Text of one format (`%%` codes kept).
+    Text { text: String, format: Format },
     /// A stacked fraction: `/` over a bar, `#` diagonal, `^` without bar (tolerance).
-    Stack { num: String, den: String, kind: char, height: f64 },
+    Stack { num: String, den: String, kind: char, format: Format },
 }
 
-/// A line: its pieces and the height in use where it starts.
+/// A line: its pieces and the format in use where it starts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     pub items: Vec<Item>,
-    pub height: f64,
+    pub format: Format,
 }
 
-/// Whether a multiline text needs the run layout: stacked fractions or heights.
+/// Whether a multiline text needs the run layout: its formatting changes along it.
 pub fn is_rich(value: &str) -> bool {
-    value.contains("\\S") || value.contains("\\H")
+    let b = value.as_bytes();
+    b.windows(2).any(|w| w[0] == b'\\' && b"SHCcfFWQTLOK".contains(&w[1]))
+}
+
+/// The font file of a font family of Windows (`\f`), bold and italic.
+pub fn font_file(family: &str, bold: bool, italic: bool) -> String {
+    let f = family.trim().to_lowercase();
+    let files: Option<[&str; 4]> = match f.as_str() {
+        "arial" => Some(["arial", "arialbd", "ariali", "arialbi"]),
+        "arial narrow" => Some(["arialn", "arialnb", "arialni", "arialnbi"]),
+        "times new roman" => Some(["times", "timesbd", "timesi", "timesbi"]),
+        "courier new" => Some(["cour", "courbd", "couri", "courbi"]),
+        "calibri" => Some(["calibri", "calibrib", "calibrii", "calibriz"]),
+        "verdana" => Some(["verdana", "verdanab", "verdanai", "verdanaz"]),
+        "tahoma" => Some(["tahoma", "tahomabd", "tahoma", "tahomabd"]),
+        "segoe ui" => Some(["segoeui", "segoeuib", "segoeuii", "segoeuiz"]),
+        "century gothic" => Some(["gothic", "gothicb", "gothici", "gothicbi"]),
+        "georgia" => Some(["georgia", "georgiab", "georgiai", "georgiaz"]),
+        "trebuchet ms" => Some(["trebuc", "trebucbd", "trebucit", "trebucbi"]),
+        "consolas" => Some(["consola", "consolab", "consolai", "consolaz"]),
+        "isocpeur" => Some(["isocpeur", "isocpeur", "isocteur", "isocteur"]),
+        "isocp" => Some(["isocp", "isocp", "isoct", "isoct"]),
+        _ => None,
+    };
+    match files {
+        Some(v) => format!("{}.ttf", v[bold as usize + 2 * italic as usize]),
+        None => format!("{}.ttf", f.replace(' ', "")),
+    }
 }
 
 /// The lines of a multiline text with their pieces; `height` is the text height.
 pub fn parse(value: &str, height: f64) -> Vec<Line> {
     let chars: Vec<char> = value.chars().collect();
-    let mut lines = vec![Line { items: vec![], height }];
-    let mut scopes: Vec<f64> = vec![];
-    let mut h = height;
+    let mut lines = vec![Line { items: vec![], format: Format::new(height) }];
+    let mut scopes: Vec<Format> = vec![];
+    let mut f = Format::new(height);
     let mut text = String::new();
-    let flush = |lines: &mut Vec<Line>, text: &mut String, h: f64| {
+    let flush = |lines: &mut Vec<Line>, text: &mut String, f: &Format| {
         if !text.is_empty() {
-            lines.last_mut().unwrap().items.push(Item::Text { text: std::mem::take(text), height: h });
+            lines.last_mut().unwrap().items.push(Item::Text { text: std::mem::take(text), format: f.clone() });
         }
     };
     // The argument of a code, up to its ';'.
@@ -47,27 +100,34 @@ pub fn parse(value: &str, height: f64) -> Vec<Line> {
         while j < chars.len() && chars[j] != ';' {
             j += 1;
         }
-        (chars[i..j].iter().collect(), j + 1)
+        (chars[i..j.min(chars.len())].iter().collect(), j + 1)
     };
+    let num = |a: &str| a.trim().trim_end_matches(['x', 'X']).trim().parse::<f64>().ok();
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
         match c {
             '{' => {
-                scopes.push(h);
+                scopes.push(f.clone());
                 i += 1;
             }
             '}' => {
-                flush(&mut lines, &mut text, h);
-                h = scopes.pop().unwrap_or(height);
+                flush(&mut lines, &mut text, &f);
+                if let Some(s) = scopes.pop() {
+                    f = s;
+                }
                 i += 1;
             }
             '\\' if i + 1 < chars.len() => {
                 let code = chars[i + 1];
+                // A change of format: what was written so far keeps the old one.
+                if "HCcfFWQTLlOoKk".contains(code) {
+                    flush(&mut lines, &mut text, &f);
+                }
                 match code {
                     'P' | 'X' => {
-                        flush(&mut lines, &mut text, h);
-                        lines.push(Line { items: vec![], height: h });
+                        flush(&mut lines, &mut text, &f);
+                        lines.push(Line { items: vec![], format: f.clone() });
                         i += 2;
                     }
                     '~' => {
@@ -78,7 +138,15 @@ pub fn parse(value: &str, height: f64) -> Vec<Line> {
                         text.push(code);
                         i += 2;
                     }
-                    'L' | 'l' | 'O' | 'o' | 'K' | 'k' => i += 2,
+                    'L' | 'l' | 'O' | 'o' | 'K' | 'k' => {
+                        let on = code.is_ascii_uppercase();
+                        match code.to_ascii_uppercase() {
+                            'L' => f.underline = on,
+                            'O' => f.overline = on,
+                            _ => f.strike = on,
+                        }
+                        i += 2;
+                    }
                     'U' if i + 2 < chars.len() && chars[i + 2] == '+' => {
                         let hex: String = chars.iter().skip(i + 3).take(4).collect();
                         if let Some(ch) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
@@ -86,35 +154,84 @@ pub fn parse(value: &str, height: f64) -> Vec<Line> {
                         }
                         i += 7;
                     }
-                    'H' => {
-                        let (a, next) = arg(i + 2);
-                        let a = a.trim();
-                        let v = a.trim_end_matches(['x', 'X']).trim().parse::<f64>().ok().filter(|v| *v > 0.0);
-                        if let Some(v) = v {
-                            flush(&mut lines, &mut text, h);
-                            h = if a.ends_with(['x', 'X']) { h * v } else { v };
-                        }
-                        i = next;
-                    }
                     'S' => {
                         let (a, next) = arg(i + 2);
-                        flush(&mut lines, &mut text, h);
-                        let at = a.find(['/', '#', '^']);
-                        let item = match at {
+                        flush(&mut lines, &mut text, &f);
+                        let item = match a.find(['/', '#', '^']) {
                             Some(k) => {
                                 let kind = a[k..].chars().next().unwrap();
                                 let den = &a[k + 1..];
                                 // AutoCAD writes spaces after '^'.
                                 let den = if kind == '^' { den.trim_start() } else { den };
-                                Item::Stack { num: a[..k].to_string(), den: den.to_string(), kind, height: h }
+                                Item::Stack { num: a[..k].to_string(), den: den.to_string(), kind, format: f.clone() }
                             }
-                            None => Item::Text { text: a, height: h },
+                            None => Item::Text { text: a, format: f.clone() },
                         };
                         lines.last_mut().unwrap().items.push(item);
                         i = next;
                     }
-                    // Codes with an argument terminated by ';' (\f \F \C \c \Q \W \T \A \p)
-                    _ => i = arg(i + 2).1,
+                    _ => {
+                        let (a, next) = arg(i + 2);
+                        let relative = a.trim().ends_with(['x', 'X']);
+                        match code {
+                            'H' => {
+                                if let Some(v) = num(&a).filter(|v| *v > 0.0) {
+                                    f.height = if relative { f.height * v } else { v };
+                                }
+                            }
+                            'W' => {
+                                if let Some(v) = num(&a).filter(|v| *v > 0.0) {
+                                    f.width = if relative { f.width * v } else { v };
+                                }
+                            }
+                            'T' => {
+                                if let Some(v) = num(&a).filter(|v| *v > 0.0) {
+                                    f.tracking = if relative { f.tracking * v } else { v };
+                                }
+                            }
+                            'Q' => f.oblique = num(&a).unwrap_or(0.0),
+                            'C' => {
+                                f.color = a.trim().parse::<u32>().ok().map(|n| match n {
+                                    0 => Color::ByBlock,
+                                    1..=255 => Color::Aci(n as u8),
+                                    _ => Color::ByLayer,
+                                })
+                            }
+                            // True color, blue in the high byte.
+                            'c' => {
+                                f.color = a.trim().parse::<u32>().ok().map(|n| Color::True(crate::color::Rgb(n as u8, (n >> 8) as u8, (n >> 16) as u8)))
+                            }
+                            'f' => {
+                                let mut parts = a.split('|');
+                                let family = parts.next().unwrap_or("").trim();
+                                let (mut bold, mut italic) = (false, false);
+                                for p in parts {
+                                    bold |= p == "b1";
+                                    italic |= p == "i1";
+                                }
+                                f.font = if family.is_empty() {
+                                    None
+                                } else if family.contains('.') {
+                                    Some(family.to_lowercase())
+                                } else {
+                                    Some(font_file(family, bold, italic))
+                                };
+                            }
+                            'F' => {
+                                let file = a.split('|').next().unwrap_or("").trim().to_lowercase();
+                                f.font = if file.is_empty() {
+                                    None
+                                } else if file.contains('.') {
+                                    Some(file)
+                                } else {
+                                    Some(format!("{file}.shx"))
+                                };
+                            }
+                            // Other codes with an argument (\A \p \N...): not laid out.
+                            _ => {}
+                        }
+                        i = next;
+                    }
                 }
             }
             _ => {
@@ -123,41 +240,78 @@ pub fn parse(value: &str, height: f64) -> Vec<Line> {
             }
         }
     }
-    flush(&mut lines, &mut text, h);
+    flush(&mut lines, &mut text, &f);
     lines
 }
 
-/// A multiline text laid out: its texts (left aligned on their base line), the bars
-/// of its fractions and its frame.
+/// The font of a piece of a multiline text.
+#[derive(Clone, Debug)]
+pub enum Font {
+    /// That of the text style.
+    Style,
+    Ttf(Arc<str>),
+    Shx(Arc<crate::shx::ShxFont>),
+}
+
+/// A text of a laid out multiline text: placed on its base line, at the left
+/// (`h_frac` 0) or at the center or right of its line.
+#[derive(Clone, Debug)]
+pub struct Piece {
+    pub text: Text,
+    pub h_frac: f64,
+    pub font: Font,
+    pub color: Option<Color>,
+    pub underline: bool,
+    pub overline: bool,
+    pub strike: bool,
+}
+
+/// A multiline text laid out: its texts, the bars of its fractions, its underlines,
+/// overlines and strikethroughs (texts of their own when exploded) with their
+/// colors, and its frame.
 #[derive(Clone, Debug)]
 pub struct Layout {
-    pub texts: Vec<Text>,
-    pub bars: Vec<[Point2; 2]>,
+    pub pieces: Vec<Piece>,
+    pub lines: Vec<([Point2; 2], Option<Color>)>,
+    pub rules: Vec<([Point2; 2], Option<Color>)>,
     pub frame: TextFrame,
 }
 
-/// Room of a text with the font of the style: its advance, and where its ink starts
-/// and how wide it is.
-struct Metrics {
-    shx: Option<std::sync::Arc<crate::shx::ShxFont>>,
+/// Room of a text with its font: its advance, and where its ink starts and how wide
+/// it is.
+struct Metrics<'a> {
+    font: &'a Font,
+    style_shx: Option<&'a Arc<crate::shx::ShxFont>>,
 }
 
-impl Metrics {
-    fn advance(&self, s: &str, h: f64) -> f64 {
-        let s = crate::text::decode_percent_codes(s);
-        match &self.shx {
-            Some(f) => crate::shx::advance(f, &s, h, 1.0),
-            None => crate::tolerance::arial_em(&s) * h / ARIAL_CAP,
+impl Metrics<'_> {
+    fn shx(&self) -> Option<&Arc<crate::shx::ShxFont>> {
+        match self.font {
+            Font::Shx(f) => Some(f),
+            Font::Ttf(_) => None,
+            Font::Style => self.style_shx,
         }
     }
 
-    /// Start and width of the ink of a text (AutoCAD stacks on the ink).
-    fn ink(&self, s: &str, h: f64) -> (f64, f64) {
+    fn advance(&self, s: &str, f: &Format) -> f64 {
         let s = crate::text::decode_percent_codes(s);
-        let adv = self.advance(&s, h);
-        match &self.shx {
-            Some(f) => {
-                let (strokes, _) = crate::shx::layout(f, &s, h, 1.0);
+        let h = f.height;
+        let adv = match self.shx() {
+            Some(font) => crate::shx::advance(font, &s, h, 1.0),
+            None => crate::tolerance::arial_em(&s) * h / ARIAL_CAP,
+        };
+        // Tracking: the same room added after each character (AutoCAD).
+        adv * f.width + (f.tracking - 1.0) * 0.6166 * h * s.chars().count() as f64
+    }
+
+    /// Start and width of the ink of a text (AutoCAD stacks on the ink).
+    fn ink(&self, s: &str, f: &Format) -> (f64, f64) {
+        let s = crate::text::decode_percent_codes(s);
+        let h = f.height;
+        let adv = self.advance(&s, f);
+        match self.shx() {
+            Some(font) => {
+                let (strokes, _) = crate::shx::layout(font, &s, h, f.width);
                 let xs = strokes.iter().flatten().map(|p| p.x);
                 let lo = xs.clone().fold(f64::MAX, f64::min);
                 let hi = xs.fold(f64::MIN, f64::max);
@@ -165,7 +319,7 @@ impl Metrics {
             }
             None => {
                 // The side bearings of Arial ("1" is narrow and stands right).
-                let em = h / ARIAL_CAP;
+                let em = h / ARIAL_CAP * f.width;
                 let lsb = if s.starts_with('1') { 0.109 } else { 0.04 };
                 let rsb = if s.ends_with('1') { 0.184 } else { 0.05 };
                 if s.trim().is_empty() { (0.0, adv) } else { (lsb * em, (adv - (lsb + rsb) * em).max(0.0)) }
@@ -175,7 +329,7 @@ impl Metrics {
 
     /// Top of the ink of digits, in heights (Arial digits stand out of the cap height).
     fn top(&self) -> f64 {
-        if self.shx.is_some() { 1.0 } else { 1.004 }
+        if self.shx().is_some() { 1.0 } else { 1.004 }
     }
 }
 
@@ -183,55 +337,76 @@ impl Metrics {
 const ARIAL_CAP: f64 = 0.716;
 
 impl Document {
-    /// Layout of a multiline text with stacked fractions or heights (`None` for the
+    /// Layout of a multiline text whose formatting changes along it (`None` for the
     /// others, drawn line by line).
     pub fn mtext_layout(&self, m: &MText) -> Option<Layout> {
         if !is_rich(&m.value) {
             return None;
         }
-        let me = Metrics { shx: self.shx_of(&m.style) };
-        let k = me.top();
-        // Each line at its base line 0: texts (x, y, height, text), bars, ascent,
-        // descent and width.
+        let style_shx = self.shx_of(&m.style);
+        let font_of = |f: &Format| -> Font {
+            match &f.font {
+                None => Font::Style,
+                Some(name) if name.ends_with(".shx") => crate::shx::font(name).map(Font::Shx).unwrap_or(Font::Style),
+                Some(name) => Font::Ttf(Arc::from(name.as_str())),
+            }
+        };
+        // Each line at its base line 0: texts (x, y, text, format, font, whole line),
+        // lines, ascent, descent and width.
         struct Placed {
-            texts: Vec<(f64, f64, f64, String)>,
-            bars: Vec<[(f64, f64); 2]>,
+            texts: Vec<(f64, f64, String, Format, Font)>,
+            lines: Vec<([(f64, f64); 2], Option<Color>)>,
+            rules: Vec<([(f64, f64); 2], Option<Color>)>,
             ascent: f64,
             descent: f64,
             width: f64,
+            /// One plain text: placed by the renderer on its own width.
+            single: bool,
         }
         let lines: Vec<Placed> = parse(&m.value, m.height)
             .into_iter()
             .map(|line| {
-                let mut p = Placed { texts: vec![], bars: vec![], ascent: 0.0, descent: 0.0, width: 0.0 };
+                let mut p = Placed { texts: vec![], lines: vec![], rules: vec![], ascent: 0.0, descent: 0.0, width: 0.0, single: false };
                 let mut x = 0.0;
                 // The space after a fraction, not counted at the end of the line.
                 let mut trail = 0.0;
                 let mut stacked = false;
                 for item in &line.items {
                     match item {
-                        Item::Text { text, height } => {
-                            p.texts.push((x, 0.0, *height, text.clone()));
-                            x += me.advance(text, *height);
+                        Item::Text { text, format: f } => {
+                            let font = font_of(f);
+                            let w = Metrics { font: &font, style_shx: style_shx.as_ref() }.advance(text, f);
+                            let h = f.height;
+                            // Underline, overline and strikethrough, along the text.
+                            for (on, y) in [(f.underline, -0.2 * h), (f.overline, 1.2 * h), (f.strike, 0.5 * h)] {
+                                if on {
+                                    p.rules.push(([(x, y), (x + w, y)], f.color));
+                                }
+                            }
+                            p.texts.push((x, 0.0, text.clone(), f.clone(), font));
+                            x += w;
                             trail = 0.0;
-                            p.ascent = p.ascent.max(*height);
-                            p.descent = p.descent.max(height / 3.0);
+                            p.ascent = p.ascent.max(if f.overline { 1.2 * h } else { h });
+                            p.descent = p.descent.max(h / 3.0);
                         }
-                        Item::Stack { num, den, kind, height: hs } => {
+                        Item::Stack { num, den, kind, format: f } => {
                             stacked = true;
-                            trail = 0.0669 * hs;
-                            let ((ln, wn), (ld, wd)) = (me.ink(num, *hs), me.ink(den, *hs));
+                            let font = font_of(f);
+                            let me = Metrics { font: &font, style_shx: style_shx.as_ref() };
+                            let (k, hs) = (me.top(), f.height);
+                            let ((ln, wn), (ld, wd)) = (me.ink(num, f), me.ink(den, f));
                             let gap = 0.0669 * hs;
+                            trail = gap;
                             match kind {
                                 '#' => {
                                     // Numerator raised to the top of the denominator,
                                     // a slash at 55° between them, 2 heights long.
                                     let y = k * hs;
-                                    p.texts.push((x - ln, y, *hs, num.clone()));
-                                    p.texts.push((x + wn + hs / 3.0 - ld, 0.0, *hs, den.clone()));
+                                    p.texts.push((x - ln, y, num.clone(), f.clone(), font.clone()));
+                                    p.texts.push((x + wn + hs / 3.0 - ld, 0.0, den.clone(), f.clone(), font));
                                     let c = (x + wn + hs / 6.0, y);
-                                    let d = Vec2::from_angle(55f64.to_radians()) * *hs;
-                                    p.bars.push([(c.0 - d.x, c.1 - d.y), (c.0 + d.x, c.1 + d.y)]);
+                                    let d = Vec2::from_angle(55f64.to_radians()) * hs;
+                                    p.lines.push(([(c.0 - d.x, c.1 - d.y), (c.0 + d.x, c.1 + d.y)], f.color));
                                     x += wn + hs / 3.0 + wd + gap;
                                     p.ascent = p.ascent.max(2.0 * k * hs);
                                 }
@@ -241,11 +416,11 @@ impl Document {
                                     let w = wn.max(wd);
                                     let y = k * hs + hs / 3.0;
                                     let (xn, xd) = if *kind == '/' { (x + (w - wn) / 2.0 - ln, x + (w - wd) / 2.0 - ld) } else { (x - ln, x - ld) };
-                                    p.texts.push((xn, y, *hs, num.clone()));
-                                    p.texts.push((xd, 0.0, *hs, den.clone()));
+                                    p.texts.push((xn, y, num.clone(), f.clone(), font.clone()));
+                                    p.texts.push((xd, 0.0, den.clone(), f.clone(), font));
                                     if *kind == '/' {
                                         let yb = k * hs + hs / 6.0;
-                                        p.bars.push([(x, yb), (x + w, yb)]);
+                                        p.lines.push(([(x, yb), (x + w, yb)], f.color));
                                     }
                                     x += w + gap;
                                     p.ascent = p.ascent.max(2.0 * k * hs + hs / 3.0);
@@ -255,15 +430,16 @@ impl Document {
                     }
                 }
                 if line.items.is_empty() {
-                    p.ascent = line.height;
-                    p.descent = line.height / 3.0;
+                    p.ascent = line.format.height;
+                    p.descent = line.format.height / 3.0;
                 }
                 // A line with a fraction has no descent (as AutoCAD spaces it).
                 if stacked {
                     p.descent = 0.0;
                 }
-                p.texts.retain(|t| !t.3.is_empty());
+                p.texts.retain(|t| !t.2.is_empty());
                 p.width = x - trail;
+                p.single = p.texts.len() == 1 && p.rules.is_empty() && p.texts[0].3.tracking == 1.0;
                 p
             })
             .collect();
@@ -284,18 +460,22 @@ impl Document {
         let dx = Vec2::from_angle(m.rotation);
         let up = dx.perp();
         let at = |x: f64, y: f64| m.insert + dx * x + up * y;
-        let mut out = Layout { texts: vec![], bars: vec![], frame: crate::geometry::mtext_frame_sized(m, Some(longest)) };
-        for (l, b) in lines.iter().zip(&base) {
+        let mut out = Layout { pieces: vec![], lines: vec![], rules: vec![], frame: crate::geometry::mtext_frame_sized(m, Some(longest)) };
+        for (l, b) in lines.into_iter().zip(&base) {
             let shift = -h_frac * l.width;
-            for (x, y, h, s) in &l.texts {
-                let mut t = Text::new(at(x + shift, top + b + y), *h, s);
+            let single = l.single;
+            for (x, y, s, f, font) in l.texts {
+                let (x, frac) = if single { (x, h_frac) } else { (x + shift, 0.0) };
+                let mut t = Text::new(at(x, top + b + y), f.height, &s);
                 t.rotation = m.rotation;
                 t.style = m.style.clone();
-                out.texts.push(t);
+                t.width_factor = f.width;
+                t.oblique = f.oblique.to_radians();
+                out.pieces.push(Piece { text: t, h_frac: frac, font, color: f.color, underline: f.underline, overline: f.overline, strike: f.strike });
             }
-            for [p, q] in &l.bars {
-                out.bars.push([at(p.0 + shift, top + b + p.1), at(q.0 + shift, top + b + q.1)]);
-            }
+            let place = |v: Vec<([(f64, f64); 2], Option<Color>)>| v.into_iter().map(|([p, q], c)| ([at(p.0 + shift, top + b + p.1), at(q.0 + shift, top + b + q.1)], c)).collect::<Vec<_>>();
+            out.lines.extend(place(l.lines));
+            out.rules.extend(place(l.rules));
         }
         out.frame.height = total;
         let ox = [0.0, -out.frame.width / 2.0, -out.frame.width][(a % 3) as usize];
@@ -308,27 +488,48 @@ impl Document {
 mod tests {
     use super::*;
 
+    fn items(l: &Line) -> Vec<(String, f64)> {
+        l.items
+            .iter()
+            .map(|i| match i {
+                Item::Text { text, format } => (text.clone(), format.height),
+                Item::Stack { num, den, kind, format } => (format!("{num}{kind}{den}"), format.height),
+            })
+            .collect()
+    }
+
     #[test]
     fn parse_stacks_and_heights() {
         let lines = parse(r"AB{\H0.7x;\S1/2;}CD\PX\S+0.1^ -0.2;\H2.5;Y", 10.0);
         assert_eq!(lines.len(), 2);
-        assert_eq!(
-            lines[0].items,
-            vec![
-                Item::Text { text: "AB".into(), height: 10.0 },
-                Item::Stack { num: "1".into(), den: "2".into(), kind: '/', height: 7.0 },
-                Item::Text { text: "CD".into(), height: 10.0 },
-            ]
-        );
-        assert_eq!(
-            lines[1].items,
-            vec![
-                Item::Text { text: "X".into(), height: 10.0 },
-                Item::Stack { num: "+0.1".into(), den: "-0.2".into(), kind: '^', height: 10.0 },
-                Item::Text { text: "Y".into(), height: 2.5 },
-            ]
-        );
-        assert!(!is_rich(r"{\fArial|b1;A}\PB"));
+        assert_eq!(items(&lines[0]), vec![("AB".into(), 10.0), ("1/2".into(), 7.0), ("CD".into(), 10.0)]);
+        assert_eq!(items(&lines[1]), vec![("X".into(), 10.0), ("+0.1^-0.2".into(), 10.0), ("Y".into(), 2.5)]);
+        assert!(!is_rich(r"A\PB\~C"));
+    }
+
+    /// Colors (true colors with blue in the high byte, as AutoCAD reads them), fonts,
+    /// widths, tracking, obliquing and lines, each in its scope.
+    #[test]
+    fn parse_formats() {
+        let lines = parse(r"A\C1;B\c255;C{\fTimes New Roman|b1|i0|c0|p18;\W2;\Q15;\T1.5;\LD}E{\Fromans;F}", 10.0);
+        let f: Vec<(String, Format)> = lines[0]
+            .items
+            .iter()
+            .map(|i| match i {
+                Item::Text { text, format } => (text.clone(), format.clone()),
+                _ => unreachable!(),
+            })
+            .collect();
+        assert_eq!(f.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["A", "B", "C", "D", "E", "F"]);
+        assert_eq!(f[0].1.color, None);
+        assert_eq!(f[1].1.color, Some(Color::Aci(1)));
+        assert_eq!(f[2].1.color, Some(Color::True(crate::color::Rgb(255, 0, 0))));
+        let d = &f[3].1;
+        assert_eq!((d.font.as_deref(), d.width, d.oblique, d.tracking, d.underline), (Some("timesbd.ttf"), 2.0, 15.0, 1.5, true));
+        // Back to the format before the braces.
+        assert_eq!((f[4].1.font.as_deref(), f[4].1.width, f[4].1.underline), (None, 1.0, false));
+        assert_eq!(f[5].1.font.as_deref(), Some("romans.shx"));
+        assert_eq!(font_file("Arial", false, true), "ariali.ttf");
     }
 
     /// Stacked fractions where AutoCAD puts them (Arial, height 10: its exploded
@@ -339,28 +540,29 @@ mod tests {
         doc.text_styles.get_mut("Standard").unwrap().font = "arial.ttf".into();
         let mtext = |y: f64, a: u8, v: &str| MText { attachment: a, ..MText::new(Point2::new(0.0, y), 10.0, v) };
         let near = |a: f64, b: f64, tol: f64| assert!((a - b).abs() < tol, "{a} != {b}");
-        let base = |l: &Layout, s: &str| l.texts.iter().find(|t| t.value == s).unwrap().insert;
+        let base = |l: &Layout, s: &str| l.pieces.iter().find(|p| p.text.value == s).unwrap().text.insert;
+        let bar = |l: &Layout| l.lines[0].0;
 
         // AB\S1/2;CD: the bar after AB, the fraction full high, AB on the denominator.
         let l = doc.mtext_layout(&mtext(0.0, 1, r"AB\S1/2;CD")).unwrap();
         near(base(&l, "AB").y, -23.415, 0.05);
         near(base(&l, "1").y, -10.041, 0.05);
-        near(l.bars[0][0].y, -11.708, 0.05);
-        near(l.bars[0][0].x, 18.636, 0.3);
-        near(l.bars[0][1].x - l.bars[0][0].x, 6.623, 0.3);
+        near(bar(&l)[0].y, -11.708, 0.05);
+        near(bar(&l)[0].x, 18.636, 0.3);
+        near(bar(&l)[1].x - bar(&l)[0].x, 6.623, 0.3);
         near(base(&l, "CD").x, 25.928, 0.4);
 
         // 70% (as the editor writes it).
         let l = doc.mtext_layout(&mtext(0.0, 1, r"AB{\H0.7x;\S1/2;}CD")).unwrap();
         near(base(&l, "AB").y, -16.391, 0.05);
         near(base(&l, "1").y, -7.029, 0.05);
-        assert_eq!(l.texts.iter().find(|t| t.value == "2").unwrap().height, 7.0);
+        assert_eq!(l.pieces.iter().find(|p| p.text.value == "2").unwrap().text.height, 7.0);
 
         // Diagonal: the slash 2 heights long at 55°.
         let l = doc.mtext_layout(&mtext(0.0, 1, r"AB\S1#2;CD")).unwrap();
         near(base(&l, "AB").y, -20.082, 0.05);
         near(base(&l, "1").y, -10.041, 0.05);
-        let [p, q] = l.bars[0];
+        let [p, q] = bar(&l);
         near(p.distance(q), 20.0, 1e-9);
         near((q - p).angle().to_degrees(), 55.0, 1e-9);
         near(p.midpoint(q).y, -10.041, 0.05);
@@ -379,8 +581,26 @@ mod tests {
 
         // Middle center: the bar on the insertion point.
         let l = doc.mtext_layout(&mtext(0.0, 5, r"A\S1/2;")).unwrap();
-        near(l.bars[0][0].y, 0.0, 0.05);
+        near(bar(&l)[0].y, 0.0, 0.05);
         near(base(&l, "A").y, -11.708, 0.05);
-        near(l.bars[0][1].x, -base(&l, "A").x, 0.6);
+        near(bar(&l)[1].x, -base(&l, "A").x, 0.6);
+    }
+
+    /// Widths and tracking move what follows as in AutoCAD (Arial, height 10).
+    #[test]
+    fn widths_and_tracking_as_autocad() {
+        let mut doc = Document::new();
+        doc.text_styles.get_mut("Standard").unwrap().font = "arial.ttf".into();
+        let at = |v: &str, s: &str| {
+            let l = doc.mtext_layout(&MText::new(Point2::ZERO, 10.0, v)).unwrap();
+            l.pieces.iter().find(|p| p.text.value == s).unwrap().text.insert.x
+        };
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 0.3, "{a} != {b}");
+        // AutoCAD: D at 48.151, 41.078, 53.411; B at 9.338.
+        let b = at(r"A\W2;BC\W1;D", "BC");
+        near(at(r"A\W2;BC\W1;D", "D") - b, 48.151 - 9.338);
+        near(at(r"A\T2;BC\T1;D", "D") - b, 41.078 - 9.338);
+        near(at(r"A\T3;BC\T1;D", "D") - b, 53.411 - 9.338);
+        near(at(r"A\H5;\T2;BC\T1;D", "D") - b, 25.208 - 9.338);
     }
 }

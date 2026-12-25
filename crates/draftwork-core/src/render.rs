@@ -486,18 +486,13 @@ impl Document {
                     }
                 }
                 if let Some(m) = &l.text {
-                    let shx = self.shx_of(&m.style);
-                    for p in self.mtext_prims(m) {
-                        match &shx {
-                            Some(f) => shx_prims(f, p).into_iter().for_each(|q| push(q, None)),
-                            None => push(with_font(p, self.ttf_of(&m.style)), None),
-                        }
+                    for (p, _) in self.mtext_prims(m) {
+                        push(p, None);
                     }
                 }
             }
             EntityKind::MText(m) => {
                 drop(push);
-                let shx = self.shx_of(&m.style);
                 if let Some(bg) = &m.background {
                     let c = self.mtext_frame(m).corners();
                     let mid = c[0].midpoint(c[2]);
@@ -518,12 +513,14 @@ impl Document {
                     };
                     out.push(DrawItem { color: rgb, pattern: None, lineweight_mm: 0.0, prim: Prim::Fill { loops: vec![quad] } });
                 }
-                let mut push = |prim: Prim| out.push(DrawItem { color, pattern: None, lineweight_mm: lineweight.mm(), prim });
-                for p in self.mtext_prims(m) {
-                    match &shx {
-                        Some(f) => shx_prims(f, p).into_iter().for_each(&mut push),
-                        None => push(with_font(p, self.ttf_of(&m.style))),
-                    }
+                for (prim, c) in self.mtext_prims(m) {
+                    // Colors of the formatting: by block is that of the text.
+                    let color = match c {
+                        None | Some(Color::ByBlock) => color,
+                        Some(Color::ByLayer) => layer.color.rgb(),
+                        Some(c) => c.rgb(),
+                    };
+                    out.push(DrawItem { color, pattern: None, lineweight_mm: lineweight.mm(), prim });
                 }
             }
             EntityKind::Hatch(h) => {
@@ -688,13 +685,44 @@ fn text_prim(t: &Text) -> Prim {
 }
 
 impl Document {
-    /// Primitives of a multiline text: laid out with its fractions and heights, or
-    /// line by line.
-    fn mtext_prims(&self, m: &MText) -> Vec<Prim> {
-        match self.mtext_layout(m) {
-            Some(l) => l.texts.iter().map(text_prim).chain(l.bars.iter().map(|b| Prim::Path { pts: b.to_vec(), closed: false, width: 0.0 })).collect(),
-            None => mtext_prims(m),
+    /// Primitives of a multiline text with their fonts and the colors of its
+    /// formatting: laid out with it, or line by line.
+    fn mtext_prims(&self, m: &MText) -> Vec<(Prim, Option<Color>)> {
+        let style_shx = self.shx_of(&m.style);
+        let style_ttf = self.ttf_of(&m.style);
+        let Some(l) = self.mtext_layout(m) else {
+            return mtext_prims(m)
+                .into_iter()
+                .flat_map(|p| match &style_shx {
+                    Some(f) => shx_prims(f, p),
+                    None => vec![with_font(p, style_ttf.clone())],
+                })
+                .map(|p| (p, None))
+                .collect();
+        };
+        let mut out = vec![];
+        for piece in &l.pieces {
+            let t = &piece.text;
+            let p = Prim::Text {
+                anchor: t.insert,
+                angle: t.rotation,
+                height: t.height,
+                width_factor: t.width_factor,
+                h_frac: piece.h_frac,
+                v_pos: TextVPos::Baseline,
+                fit_width: None,
+                text: crate::text::decode_percent_codes(&t.value),
+                font: None,
+            };
+            let prims = match (&piece.font, &style_shx) {
+                (crate::mtext::Font::Shx(f), _) | (crate::mtext::Font::Style, Some(f)) => shx_prims(f, p),
+                (crate::mtext::Font::Ttf(f), _) => vec![with_font(p, Some(f.clone()))],
+                (crate::mtext::Font::Style, None) => vec![with_font(p, style_ttf.clone())],
+            };
+            out.extend(prims.into_iter().map(|p| (p, piece.color)));
         }
+        out.extend(l.lines.iter().chain(&l.rules).map(|(b, c)| (Prim::Path { pts: b.to_vec(), closed: false, width: 0.0 }, *c)));
+        out
     }
 }
 
