@@ -112,3 +112,85 @@ fn arrow_blocks_added_when_saving() {
     assert_eq!((st.arrow1.as_str(), st.arrow2.as_str()), ("_Dot", "_Integral"));
     assert!(r.block("_Dot").is_some_and(|b| b.entities.len() == 2) && r.missing_arrow_blocks().is_empty());
 }
+
+/// The arrowheads of a dimension that are a block of the drawing: in place, scaled by
+/// the arrow size, turned along the dimension line and of the dimension line color.
+fn user_arrows(d: &Document) -> Vec<(i64, i64, i64, i64, Color)> {
+    let r = |v: f64| (v * 1000.0).round() as i64;
+    let mut v: Vec<_> = d
+        .entities()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Dimension(x) => d.block(&x.block),
+            _ => None,
+        })
+        .flat_map(|b| b.entities.iter())
+        .filter_map(|e| match &e.kind {
+            EntityKind::Insert(i) if i.block == "TICK" => {
+                Some((r(i.insert.x), r(i.insert.y), r(i.scale.x), (i.rotation.to_degrees().rem_euclid(360.0) * 1000.0).round() as i64 % 360_000, e.color))
+            }
+            _ => None,
+        })
+        .collect();
+    v.sort_by_key(|x| (x.0, x.1, x.2, x.3));
+    v
+}
+
+/// A block of the drawing as arrowhead (a user arrow): inserted as AutoCAD inserts it
+/// (the same in a drawing made with AutoCAD), drawn closed filled if the drawing lacks
+/// it, kept in DXF and DWG.
+#[test]
+fn user_arrow_blocks() {
+    use draftwork_core::geom::Point2;
+    use draftwork_core::{Block, DimGeom, Entity};
+    let p = Point2::new;
+    let mut d = Document::new();
+    let mut st = d.current_dim_style();
+    st.arrow1 = "TICK".into();
+    st.arrow2 = "TICK".into();
+    st.arrow_size = 2.5;
+    st.line_color = Color::Aci(1);
+    let name = st.name.clone();
+    d.dim_styles.insert(st);
+    d.header.current_dim_style = name;
+    let dims = |d: &mut Document| {
+        d.begin("TEST");
+        d.create_dimension(DimGeom::Linear { p1: p(0.0, 0.0), p2: p(100.0, 0.0), line_point: p(50.0, -20.0), angle: 0.0, aligned: false });
+        d.create_dimension(DimGeom::Linear { p1: p(100.0, 0.0), p2: p(150.0, 50.0), line_point: p(85.0, 15.0), angle: std::f64::consts::FRAC_PI_4, aligned: true });
+        d.commit();
+    };
+    // Without the block: closed filled.
+    let mut lacking = d.clone();
+    dims(&mut lacking);
+    assert!(user_arrows(&lacking).is_empty());
+    let mut b = Block::new("TICK", Point2::ZERO);
+    b.entities.push(Entity::new(draftwork_core::Line::new(p(0.0, 0.0), p(-1.0, 0.5))));
+    b.entities.push(Entity::new(draftwork_core::Circle { center: p(-0.5, 0.0), radius: 0.2 }));
+    d.insert_block(b);
+    dims(&mut d);
+    // As AutoCAD inserted them in the same dimensions.
+    let red = Color::Aci(1);
+    let mut autocad = vec![(0, -20000, 2500, 180_000, red), (100_000, -20000, 2500, 0, red), (85_000, 15000, 2500, 225_000, red), (135_000, 65000, 2500, 45_000, red)];
+    autocad.sort_by_key(|x| (x.0, x.1, x.2, x.3));
+    assert_eq!(user_arrows(&d), autocad);
+    let dir = std::env::var_os("DRAFTWORK_OUT").map(Into::into).unwrap_or_else(std::env::temp_dir);
+    for v in [DwgVersion::R2000, DwgVersion::R2004, DwgVersion::R2010, DwgVersion::R2013, DwgVersion::R2018] {
+        let path = dir.join(format!("draftwork_user_arrows_{v:?}.dwg"));
+        draftwork_dwg::write_native(&d, &path, v).unwrap();
+        let (r, _, _) = draftwork_dwg::read_file(&path).unwrap();
+        assert!(r.dropped.is_empty(), "{v:?} {:?}", r.dropped);
+        assert_eq!(user_arrows(&r), autocad, "{v:?}");
+        let mut again = r.clone();
+        again.regenerate_dimensions(|_| true);
+        assert_eq!(user_arrows(&again), autocad, "{v:?}");
+        if std::env::var_os("DRAFTWORK_OUT").is_none() {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+    let text = draftwork_dxf::write_string(&d);
+    if let Some(out) = std::env::var_os("DRAFTWORK_OUT") {
+        std::fs::write(std::path::Path::new(&out).join("draftwork_user_arrows.dxf"), &text).unwrap();
+    }
+    let (r, _) = draftwork_dxf::read_bytes(text.as_bytes()).unwrap();
+    assert_eq!(r.dim_styles.get(&d.header.current_dim_style).map(|s| s.arrow1.clone()), Some("TICK".into()));
+    assert_eq!(user_arrows(&r), autocad);
+}

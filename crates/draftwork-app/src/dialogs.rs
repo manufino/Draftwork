@@ -1867,7 +1867,9 @@ fn dim_style_preview(ui: &mut Ui, doc: &Document, st: &draftwork_core::DimStyle)
         DimGeom::Diameter { center: p(13.0, 14.0), radius: 6.0 * k, text_point: p(24.0, 22.0) },
     ];
     for g in &dims {
-        ents.extend(draftwork_core::dimension::build(&st, g, None).entities);
+        let mut built = draftwork_core::dimension::build(&st, g, None).entities;
+        doc.user_arrows(&mut built);
+        ents.extend(built);
     }
     let mut bb = draftwork_geom::BBox::EMPTY;
     for e in &ents {
@@ -1922,6 +1924,14 @@ fn dimstyle_manager(app: &mut DraftworkApp, ui: &mut Ui) {
         ui.vertical(|ui| {
             let Some(mut st) = app.doc.dim_styles.get(&sel).cloned() else { return };
             let text_styles: Vec<String> = app.doc.text_styles.iter().map(|t| t.name.clone()).collect();
+            // The blocks of the drawing that can be arrowheads (user arrows).
+            let mut user_arrows: Vec<String> = app
+                .doc
+                .blocks()
+                .filter(|b| !b.name.starts_with('*') && b.xref.is_none() && !draftwork_core::ARROWS.iter().any(|a| a.0.eq_ignore_ascii_case(&b.name)))
+                .map(|b| b.name.clone())
+                .collect();
+            user_arrows.sort_by_key(|n| n.to_lowercase());
             let before = st.clone();
             ui.label(RichText::new(tf!("Properties of \"{}\"", st.name)).strong());
             ui.horizontal_top(|ui| {
@@ -1972,6 +1982,12 @@ fn dimstyle_manager(app: &mut DraftworkApp, ui: &mut Ui) {
                             ComboBox::from_id_salt(id).selected_text(draftwork_core::arrow_label(v)).width(180.0).show_ui(ui, |ui| {
                                 for (name, _) in draftwork_core::ARROWS {
                                     ch |= ui.selectable_value(v, name.to_string(), draftwork_core::arrow_label(name)).changed();
+                                }
+                                if !user_arrows.is_empty() {
+                                    ui.separator();
+                                    for name in &user_arrows {
+                                        ch |= ui.selectable_value(v, name.clone(), name.as_str()).changed();
+                                    }
                                 }
                             });
                             ui.end_row();

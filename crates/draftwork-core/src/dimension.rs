@@ -700,6 +700,15 @@ pub fn readable(a: f64) -> f64 {
     if a > FRAC_PI_2 + 1e-9 && a <= 3.0 * FRAC_PI_2 + 1e-9 { normalize_angle(a + PI) } else { a }
 }
 
+/// The closed filled arrowhead, its tip at `tip` pointing along `d` (a unit vector).
+fn closed_filled(tip: Point2, d: Vec2, size: f64) -> Solid {
+    let n = d.perp();
+    let base = tip - d * size;
+    let a = base + n * (size / 6.0);
+    let b = base - n * (size / 6.0);
+    Solid { points: [tip, a, b, b] }
+}
+
 struct Builder<'a> {
     st: &'a DimStyle,
     out: Vec<Entity>,
@@ -732,12 +741,16 @@ impl Builder<'_> {
         let name = if second { &self.st.arrow2 } else { &self.st.arrow1 };
         let color = self.st.line_color;
         let Some(shape) = arrow_block(name) else {
-            // Closed filled (and the blocks of the drawing, drawn so).
-            let n = d.perp();
-            let base = tip - d * size;
-            let a = base + n * (size / 6.0);
-            let b = base - n * (size / 6.0);
-            self.out.push(Entity::new(Solid { points: [tip, a, b, b] }).with_color(color));
+            if name.is_empty() {
+                self.out.push(Entity::new(closed_filled(tip, d, size)).with_color(color));
+            } else {
+                // A block of the drawing, inserted as AutoCAD inserts it (drawn closed
+                // filled if the drawing lacks it: see `Document::user_arrows`).
+                let mut i = Insert::new(name, tip);
+                i.scale = Vec2::new(size, size);
+                i.rotation = d.angle();
+                self.out.push(Entity::new(i).with_color(color));
+            }
             return;
         };
         let t = draftwork_geom::Affine2::scale(size, size).then(&draftwork_geom::Affine2::rotation(d.angle())).then(&draftwork_geom::Affine2::translation(tip - Point2::ZERO));
@@ -1272,7 +1285,20 @@ impl Document {
             built
         };
         self.break_lines(d, &st, &mut built.entities);
+        self.user_arrows(&mut built.entities);
         Some(built)
+    }
+
+    /// The arrowheads of a built dimension that are blocks the drawing lacks: drawn
+    /// closed filled, as AutoCAD draws them.
+    pub fn user_arrows(&self, entities: &mut [Entity]) {
+        for e in entities {
+            if let EntityKind::Insert(i) = &e.kind
+                && self.block(&i.block).is_none()
+            {
+                e.kind = EntityKind::Solid(closed_filled(i.insert, Vec2::from_angle(i.rotation), i.scale.x));
+            }
+        }
     }
 
     /// The objects that can break the lines of a dimension.
@@ -1527,7 +1553,8 @@ impl Document {
         if st.annotative {
             st.scale = self.header.annotation_scale.max(1e-9);
         }
-        let built = build(&st, &geom, None);
+        let mut built = build(&st, &geom, None);
+        self.user_arrows(&mut built.entities);
         let name = self.next_dim_block_name();
         let mut block = Block::new(&name, Point2::ZERO);
         block.entities = built.entities;
