@@ -251,6 +251,9 @@ pub struct DimStyle {
     pub text_style: String,
     /// DIMTAD: text above the dimension line (true) or centered in a gap of the line.
     pub text_above: bool,
+    /// DIMJUST: the text along the dimension line: 0 centered, 1 and 2 next to the first
+    /// and second extension line, 3 and 4 over them.
+    pub text_just: u8,
     /// DIMSE1 / DIMSE2: first / second extension line suppressed.
     pub suppress_ext1: bool,
     pub suppress_ext2: bool,
@@ -328,6 +331,7 @@ impl DimStyle {
             annotative: false,
             text_style: "Standard".into(),
             text_above: true,
+            text_just: 0,
             suppress_ext1: false,
             suppress_ext2: false,
             tolerance: false,
@@ -697,7 +701,18 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
             let u = if oblique != 0.0 && u.dot(n).abs() > 1e-3 { u / u.dot(n) } else { n };
             let q1 = p1 + u * (line_point - p1).dot(n);
             let q2 = p2 + u * (line_point - p2).dot(n);
-            for (p, q, suppressed) in [(p1, q1, st.suppress_ext1), (p2, q2, st.suppress_ext2)] {
+            let dir = q2 - q1;
+            let m = dir.length();
+            let value = (p2 - p1).dot(d).abs();
+            let txt = text_override.map(str::to_string).unwrap_or_else(|| st.format(value));
+            b.measure = text_override.is_none().then_some(value);
+            let (width, g, a) = (b.text_width(&txt), st.text_gap * s, st.arrow_size * s);
+            // DIMJUST 1 and 2: the text next to an extension line, its edge an arrow and
+            // two gaps from it, when it fits there; 3 and 4: along an extension line,
+            // three gaps beyond the dimension line, as AutoCAD draws them.
+            let along = m > 1e-12 && matches!(st.text_just, 3 | 4);
+            let side = m > 1e-12 && matches!(st.text_just, 1 | 2) && m >= 2.0 * (a + 2.0 * g) + width;
+            for (i, (p, q, suppressed)) in [(p1, q1, st.suppress_ext1), (p2, q2, st.suppress_ext2)].into_iter().enumerate() {
                 if suppressed {
                     continue;
                 }
@@ -705,18 +720,19 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
                 let len = v.length();
                 if len > 1e-12 {
                     let u = v / len;
-                    b.line(p + u * (st.ext_offset * s).min(len), q + u * (st.ext_extend * s));
+                    // Over the text along it.
+                    let over = if along && st.text_above && i + 3 == st.text_just as usize { (4.0 * g + width).max(st.ext_extend * s) } else { st.ext_extend * s };
+                    b.line(p + u * (st.ext_offset * s).min(len), q + u * over);
                 }
             }
-            let dir = q2 - q1;
-            let m = dir.length();
-            let mid = q1.midpoint(q2);
-            let value = (p2 - p1).dot(d).abs();
-            let txt = text_override.map(str::to_string).unwrap_or_else(|| st.format(value));
-            b.measure = text_override.is_none().then_some(value);
+            let mid = match st.text_just {
+                1 if side => q1 + dir * ((a + 2.0 * g + width / 2.0) / m),
+                2 if side => q2 - dir * ((a + 2.0 * g + width / 2.0) / m),
+                _ => q1.midpoint(q2),
+            };
             // Centered text: the dimension line is interrupted around it (when it fits).
-            let gap = b.text_width(&txt) / 2.0 + st.text_gap * s;
-            if !st.text_above && m > 2.0 * gap + 1e-9 {
+            let gap = width / 2.0 + g;
+            if !st.text_above && !along && m > 2.0 * gap + 1e-9 {
                 let u = dir / m;
                 b.line(q1, mid - u * gap);
                 b.line(mid + u * gap, q2);
@@ -727,8 +743,17 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
                 b.arrow(q1, -dir);
                 b.arrow(q2, dir);
             }
-            b.text(mid, angle, &txt, m > 2.0 * gap);
-            (value, txt, mid)
+            if along {
+                let (p, q) = if st.text_just == 3 { (p1, q1) } else { (p2, q2) };
+                let w = (q - p).normalize();
+                let w = if w.length() == 0.0 { n } else { w };
+                let at = q + w * (3.0 * g + width / 2.0);
+                b.text(at, w.angle(), &txt, true);
+                (value, txt, at)
+            } else {
+                b.text(mid, angle, &txt, m > 2.0 * gap);
+                (value, txt, mid)
+            }
         }
         DimGeom::Radius { center, radius, text_point } | DimGeom::Diameter { center, radius, text_point } => {
             let diameter = matches!(geom, DimGeom::Diameter { .. });
@@ -967,6 +992,9 @@ impl Document {
         }
         if let Some(v) = o.scale {
             st.scale = v;
+        }
+        if let Some(v) = o.text_just {
+            st.text_just = v;
         }
         st
     }
@@ -1533,6 +1561,32 @@ mod tests {
         let st = DimStyle::iso25("ISO-25");
         let b = build(&st, &DimGeom::Angular { vertex: Point2::ZERO, a1: 0.0, a2: FRAC_PI_2, arc_point: Point2::new(10.0, 10.0) }, None);
         assert_eq!(b.text, "90°");
+    }
+
+    /// DIMJUST: the text next to an extension line or along it, as AutoCAD places it.
+    #[test]
+    fn text_justification() {
+        let mut st = DimStyle::iso25("ISO-25");
+        let g = |l: f64| DimGeom::Linear { p1: Point2::ZERO, p2: Point2::new(l, 0.0), line_point: Point2::new(0.0, 20.0), angle: 0.0, aligned: false };
+        // "100" is 5.4 wide: its edge an arrow and two gaps (2.5 + 1.25) from the line.
+        let at = |st: &DimStyle, l: f64| build(st, &g(l), None).text_point;
+        assert!(at(&st, 100.0).approx_eq(Point2::new(50.0, 20.0), 1e-9));
+        st.text_just = 1;
+        assert!(at(&st, 100.0).approx_eq(Point2::new(3.75 + 2.7, 20.0), 1e-9));
+        st.text_just = 2;
+        assert!(at(&st, 100.0).approx_eq(Point2::new(100.0 - 6.45, 20.0), 1e-9));
+        // Where it does not fit: centered.
+        assert!(at(&st, 8.0).approx_eq(Point2::new(4.0, 20.0), 1e-9));
+        // Along the first extension line, three gaps beyond the dimension line; the
+        // extension line goes on over it.
+        st.text_just = 3;
+        let b = build(&st, &g(100.0), None);
+        assert!(b.text_point.approx_eq(Point2::new(0.0, 20.0 + 1.875 + 2.7), 1e-9), "{:?}", b.text_point);
+        let top = b.entities.iter().filter_map(|e| match &e.kind {
+            EntityKind::Line(l) if l.start.x == 0.0 && l.end.x == 0.0 => Some(l.end.y),
+            _ => None,
+        }).fold(0.0, f64::max);
+        assert!((top - (20.0 + 2.5 + 5.4)).abs() < 1e-9, "{top}");
     }
 
     /// DIMARCSYM: the arc symbol before the text, above it or none; DIMJOGANG: the jog.

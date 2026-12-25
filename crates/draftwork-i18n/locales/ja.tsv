@@ -1620,3 +1620,10 @@ str	The object does not cross the dimension.	オブジェクトは寸法と交�
 str	Dimension\nBreak	寸法\n切断
 str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK: オブジェクトが交差する位置で寸法線を切断します
 str	Break size	切断サイズ
+str	Left	左
+str	Right	右
+str	Horizontal placement	水平位置
+str	At ext line 1	補助線 1 に
+str	At ext line 2	補助線 2 に
+str	Over ext line 1	補助線 1 の上
+str	Over ext line 2	補助線 2 の上

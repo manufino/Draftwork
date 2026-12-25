@@ -1620,3 +1620,10 @@ str	The object does not cross the dimension.	该对象不与标注相交。
 str	Dimension\nBreak	标注\n打断
 str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK：在对象穿过处打断标注线
 str	Break size	打断大小
+str	Left	左
+str	Right	右
+str	Horizontal placement	水平位置
+str	At ext line 1	第一条尺寸界线
+str	At ext line 2	第二条尺寸界线
+str	Over ext line 1	第一条尺寸界线上方
+str	Over ext line 2	第二条尺寸界线上方

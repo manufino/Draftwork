@@ -1961,6 +1961,14 @@ fn dimstyle_manager(app: &mut DraftworkApp, ui: &mut Ui) {
                             ui.radio_value(&mut st.text_above, false, t!("Centered"));
                         });
                         ui.end_row();
+                        ui.label(t!("Horizontal placement"));
+                        let names = ["Centered", "At ext line 1", "At ext line 2", "Over ext line 1", "Over ext line 2"];
+                        ComboBox::from_id_salt("dim_just").selected_text(t!(names[st.text_just.min(4) as usize])).show_ui(ui, |ui| {
+                            for (i, n) in names.iter().enumerate() {
+                                ui.selectable_value(&mut st.text_just, i as u8, t!(n));
+                            }
+                        });
+                        ui.end_row();
                         num(ui, "Text offset from dimension line", &mut st.text_gap);
                     }
                     2 => {

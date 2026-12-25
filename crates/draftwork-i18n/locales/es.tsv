@@ -1620,3 +1620,10 @@ str	The object does not cross the dimension.	El objeto no cruza la cota.
 str	Dimension\nBreak	Interrumpir\ncota
 str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK: interrumpe las líneas de cota donde los objetos las cruzan
 str	Break size	Tamaño de interrupción
+str	Left	Izquierda
+str	Right	Derecha
+str	Horizontal placement	Posición horizontal
+str	At ext line 1	En línea de ext. 1
+str	At ext line 2	En línea de ext. 2
+str	Over ext line 1	Sobre línea de ext. 1
+str	Over ext line 2	Sobre línea de ext. 2

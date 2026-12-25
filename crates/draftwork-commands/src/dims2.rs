@@ -371,7 +371,7 @@ fn with_text_at(doc: &Document, d: &Dimension, p: Point2) -> Dimension {
 
 impl DimTextEditCmd {
     fn ask(&self) -> Step {
-        Step::Prompt(Prompt::point("Specify new location for dimension text").keywords(&[("Home", "H"), ("Angle", "A")]))
+        Step::Prompt(Prompt::point("Specify new location for dimension text").keywords(&[("Left", "L"), ("Right", "R"), ("Center", "C"), ("Home", "H"), ("Angle", "A")]))
     }
 }
 
@@ -397,6 +397,20 @@ impl Command for DimTextEditCmd {
                 edit(ctx, id, |d| {
                     d.text_moved = false;
                     d.text_rotation = 0.0;
+                });
+                Step::Done
+            }
+            // Along the dimension line (DIMJUST), as an override of the style, as AutoCAD.
+            (Some(id), Input::Keyword(k)) if k == "L" || k == "R" || k == "C" => {
+                let just = match k.as_str() {
+                    "L" => 1,
+                    "R" => 2,
+                    _ => 0,
+                };
+                let style = dimension(ctx.doc, id).and_then(|d| ctx.doc.dim_styles.get(&d.style)).map_or(0, |st| st.text_just);
+                edit(ctx, id, |d| {
+                    d.overrides.text_just = (just != style).then_some(just);
+                    d.text_moved = false;
                 });
                 Step::Done
             }

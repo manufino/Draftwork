@@ -847,6 +847,8 @@ pub struct DimOverrides {
     pub arrow_size: Option<f64>,
     /// DIMSCALE
     pub scale: Option<f64>,
+    /// DIMJUST (DIMTEDIT left, right, center)
+    pub text_just: Option<u8>,
 }
 
 impl DimOverrides {

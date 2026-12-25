@@ -1620,3 +1620,10 @@ str	The object does not cross the dimension.	Объект не пересека�
 str	Dimension\nBreak	Разрыв\nразмера
 str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK: разрывает размерные линии в местах пересечения с объектами
 str	Break size	Размер разрыва
+str	Left	Влево
+str	Right	Вправо
+str	Horizontal placement	Положение по горизонтали
+str	At ext line 1	У выносной линии 1
+str	At ext line 2	У выносной линии 2
+str	Over ext line 1	Над выносной линией 1
+str	Over ext line 2	Над выносной линией 2

@@ -1620,3 +1620,10 @@ str	The object does not cross the dimension.	वस्तु आयाम को
 str	Dimension\nBreak	आयाम\nविराम
 str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK: जहाँ वस्तुएँ आयाम रेखाओं को काटती हैं वहाँ उन्हें तोड़ता है
 str	Break size	विराम आकार
+str	Left	बाएँ
+str	Right	दाएँ
+str	Horizontal placement	क्षैतिज स्थान
+str	At ext line 1	विस्तार रेखा 1 पर
+str	At ext line 2	विस्तार रेखा 2 पर
+str	Over ext line 1	विस्तार रेखा 1 के ऊपर
+str	Over ext line 2	विस्तार रेखा 2 के ऊपर

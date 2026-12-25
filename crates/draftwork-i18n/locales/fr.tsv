@@ -1620,3 +1620,10 @@ str	The object does not cross the dimension.	L'objet ne croise pas la cote.
 str	Dimension\nBreak	Coupure\nde cote
 str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK : coupe les lignes de cote là où des objets les croisent
 str	Break size	Taille de coupure
+str	Left	Gauche
+str	Right	Droite
+str	Horizontal placement	Position horizontale
+str	At ext line 1	Sur ligne d'attache 1
+str	At ext line 2	Sur ligne d'attache 2
+str	Over ext line 1	Au-dessus de la ligne d'attache 1
+str	Over ext line 2	Au-dessus de la ligne d'attache 2

@@ -1620,3 +1620,10 @@ str	The object does not cross the dimension.	객체가 치수와 교차하지 �
 str	Dimension\nBreak	치수\n끊기
 str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK: 객체가 교차하는 위치에서 치수선을 끊습니다
 str	Break size	끊기 크기
+str	Left	왼쪽
+str	Right	오른쪽
+str	Horizontal placement	수평 위치
+str	At ext line 1	치수보조선 1에
+str	At ext line 2	치수보조선 2에
+str	Over ext line 1	치수보조선 1 위
+str	Over ext line 2	치수보조선 2 위

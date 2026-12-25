@@ -129,6 +129,14 @@ fn ordinate_space_center_and_text() {
     h.2 = vec![id];
     h.run(&["DIMEDIT", "H"]);
     assert!(!h.dim(id).text_moved);
+    // Left, then centered again: an override of the style, as AutoCAD.
+    for (k, just) in [("L", Some(1)), ("R", Some(2)), ("C", None)] {
+        let on = Point2::new(60.0, h.dim(id).definition_point.y);
+        h.0.run("DIMTEDIT", &mut h.1, &mut h.2, 0.1);
+        h.0.point(on, &mut h.1, &mut h.2, 0.1);
+        h.run(&[k]);
+        assert_eq!(h.dim(id).overrides.text_just, just, "{k}");
+    }
 }
 
 #[test]

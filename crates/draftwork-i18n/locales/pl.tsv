@@ -1620,3 +1620,10 @@ str	The object does not cross the dimension.	Obiekt nie przecina wymiaru.
 str	Dimension\nBreak	Przerwanie\nwymiaru
 str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK: przerywa linie wymiarowe tam, gdzie przecinają je obiekty
 str	Break size	Rozmiar przerwania
+str	Left	Lewo
+str	Right	Prawo
+str	Horizontal placement	Położenie poziome
+str	At ext line 1	Przy linii pomocniczej 1
+str	At ext line 2	Przy linii pomocniczej 2
+str	Over ext line 1	Nad linią pomocniczą 1
+str	Over ext line 2	Nad linią pomocniczą 2

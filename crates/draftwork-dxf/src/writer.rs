@@ -1056,6 +1056,7 @@ fn write_tables(w: &mut W, doc: &Document, block_records: &[(String, u64)], layo
             w.pair(278, d.decimal_separator as u32);
             // Text placement, extension line suppression and tolerances.
             w.pair(77, if d.text_above { 1 } else { 0 });
+            w.pair(280, d.text_just);
             w.pair(75, if d.suppress_ext1 { 1 } else { 0 });
             w.pair(76, if d.suppress_ext2 { 1 } else { 0 });
             w.pair(71, if d.tolerance { 1 } else { 0 });
@@ -1606,6 +1607,10 @@ fn write_entity_at(w: &mut W, e: &Entity, owner: u64) {
                         w.pair(1070, code);
                         w.f(1040, v);
                     }
+                }
+                if let Some(v) = d.overrides.text_just {
+                    w.pair(1070, 280);
+                    w.pair(1070, v);
                 }
                 w.pair(1002, "}");
             }
@@ -2422,12 +2427,14 @@ WIPEOUT
             if let EntityKind::Dimension(x) = &mut e.kind {
                 x.overrides.text_height = Some(3.5);
                 x.overrides.arrow_size = Some(1.8);
+                x.overrides.text_just = Some(2);
             }
         });
         {
             let mut st = d.dim_styles.get("Annotative").unwrap().clone();
             st.text_above = false;
             st.suppress_ext2 = true;
+            st.text_just = 3;
             st.tolerance = true;
             st.tol_plus = 0.2;
             st.tol_minus = 0.1;
@@ -2436,7 +2443,7 @@ WIPEOUT
         }
         let (d2, _) = read_bytes(write_string(&d).as_bytes()).unwrap();
         let st2 = d2.dim_styles.get("Annotative").unwrap();
-        assert!(!st2.text_above && !st2.suppress_ext1 && st2.suppress_ext2 && st2.tolerance);
+        assert!(!st2.text_above && !st2.suppress_ext1 && st2.suppress_ext2 && st2.tolerance && st2.text_just == 3);
         assert_eq!((st2.tol_plus, st2.tol_minus, st2.text_style.as_str()), (0.2, 0.1, "Standard"));
         assert!(d2.dim_styles.get("Annotative").unwrap().annotative);
         assert_eq!(d2.header.annotation_scale, 50.0);
@@ -2445,7 +2452,7 @@ WIPEOUT
             _ => None,
         });
         let o = dim.unwrap().overrides;
-        assert_eq!((o.text_height, o.arrow_size, o.scale), (Some(3.5), Some(1.8), None));
+        assert_eq!((o.text_height, o.arrow_size, o.scale, o.text_just), (Some(3.5), Some(1.8), None, Some(2)));
     }
 
     #[test]

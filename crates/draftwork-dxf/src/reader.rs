@@ -697,6 +697,7 @@ fn read_tables(pairs: &[Pair], doc: &mut Document, records: &mut HashMap<String,
                 }
                 // AutoCAD marks annotative styles with this xdata (second value 1 = annotative).
                 d.text_above = rec.i(77).unwrap_or(0) != 0;
+                d.text_just = rec.i(280).unwrap_or(0).clamp(0, 4) as u8;
                 d.suppress_ext1 = rec.i(75).unwrap_or(0) != 0;
                 d.suppress_ext2 = rec.i(76).unwrap_or(0) != 0;
                 d.tolerance = rec.i(71).unwrap_or(0) != 0;
@@ -1521,6 +1522,7 @@ fn dim_overrides(rec: &Rec) -> draftwork_core::entity::DimOverrides {
             40 => o.scale = Some(value.f()),
             41 => o.arrow_size = Some(value.f()),
             140 => o.text_height = Some(value.f()),
+            280 => o.text_just = Some(value.i().clamp(0, 4) as u8),
             _ => {}
         }
     }

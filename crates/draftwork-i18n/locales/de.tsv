@@ -1620,3 +1620,10 @@ str	The object does not cross the dimension.	Das Objekt kreuzt die Bemaßung nic
 str	Dimension\nBreak	Bemaßung\nunterbrechen
 str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK: unterbricht Bemaßungslinien, wo Objekte sie kreuzen
 str	Break size	Unterbrechungsgröße
+str	Left	Links
+str	Right	Rechts
+str	Horizontal placement	Horizontale Platzierung
+str	At ext line 1	An Hilfslinie 1
+str	At ext line 2	An Hilfslinie 2
+str	Over ext line 1	Über Hilfslinie 1
+str	Over ext line 2	Über Hilfslinie 2

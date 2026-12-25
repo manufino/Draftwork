@@ -1620,3 +1620,10 @@ str	The object does not cross the dimension.	Nesne ölçüyü kesmiyor.
 str	Dimension\nBreak	Ölçü\nkesme
 str	DIMBREAK: breaks dimension lines where objects cross them	DIMBREAK: nesnelerin kesiştiği yerlerde ölçü çizgilerini keser
 str	Break size	Kesme boyutu
+str	Left	Sol
+str	Right	Sağ
+str	Horizontal placement	Yatay konum
+str	At ext line 1	Uzatma çizgisi 1'de
+str	At ext line 2	Uzatma çizgisi 2'de
+str	Over ext line 1	Uzatma çizgisi 1 üzerinde
+str	Over ext line 2	Uzatma çizgisi 2 üzerinde
