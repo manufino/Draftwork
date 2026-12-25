@@ -113,3 +113,79 @@ fn arc_dimensions_in_every_version() {
     before.sort();
     assert_eq!(after, before);
 }
+
+/// Arc length dimensions of arc segments of a polyline, whole and partial, tied by
+/// AutoCAD to the segments (`tests/data/arc_dims_polyline_*.dwg`, and
+/// `arc_dims_heavy_polyline_*.dwg` with a POLYLINE, tied to its vertices): kept tied in
+/// DXF and DWG files of every version.
+#[test]
+fn arc_dimensions_of_polyline_segments() {
+    let segments = |d: &Document| {
+        let mut v: Vec<_> = d
+            .entities()
+            .filter_map(|e| match &e.kind {
+                EntityKind::Dimension(x) if x.dim_type == DimensionType::ArcLength => {
+                    Some(((x.measurement * 1000.0).round() as i64, x.assoc.iter().map(|r| (r.kind.code(), r.segment)).collect::<Vec<_>>()))
+                }
+                _ => None,
+            })
+            .collect();
+        v.sort();
+        v
+    };
+    let tied = vec![(11132, vec![(10, 4), (10, 4), (3, 4)]), (31416, vec![(13, 2), (1, 2), (3, 2)])];
+    let dir = std::env::var_os("DRAFTWORK_OUT").map(Into::into).unwrap_or_else(std::env::temp_dir);
+    for f in ["arc_dims_polyline_2000.dwg", "arc_dims_polyline_2004.dwg", "arc_dims_polyline_2018.dwg", "arc_dims_heavy_polyline_2000.dwg", "arc_dims_heavy_polyline_2018.dwg"] {
+        let (d, _, _) = draftwork_dwg::read_file(data(f)).unwrap();
+        assert!(d.dropped.is_empty(), "{f} {:?}", d.dropped);
+        assert_eq!(segments(&d), tied, "{f}");
+        for v in [DwgVersion::R2000, DwgVersion::R2004, DwgVersion::R2018] {
+            let path = dir.join(format!("draftwork_arcdim_polyline_{v:?}_{f}"));
+            draftwork_dwg::write_native(&d, &path, v).unwrap();
+            let (r, _, _) = draftwork_dwg::read_file(&path).unwrap();
+            assert!(r.dropped.is_empty(), "{f} {v:?} {:?}", r.dropped);
+            assert_eq!(segments(&r), tied, "{f} {v:?}");
+            if std::env::var_os("DRAFTWORK_OUT").is_none() {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+        let (r, _) = draftwork_dxf::read_bytes(draftwork_dxf::write_string(&d).as_bytes()).unwrap();
+        assert_eq!(segments(&r), tied, "{f} DXF");
+    }
+}
+
+/// A part of a clockwise arc segment, measured and tied in Draftwork: written clockwise
+/// as AutoCAD writes it, read back the same, still tied.
+#[test]
+fn partial_arc_dimension_of_a_clockwise_segment() {
+    use draftwork_core::{Entity, Polyline};
+    let mut d = Document::new();
+    let q = -(PI / 8.0).tan();
+    let mut l = Polyline::from_points(&[Point2::new(0.0, 0.0), Point2::new(60.0, 50.0), Point2::new(80.0, 70.0)], false);
+    l.vertices[1].bulge = q;
+    d.add(Entity::new(EntityKind::Polyline(l)));
+    let c = Point2::new(80.0, 50.0);
+    d.create_dimension(DimGeom::ArcLength { center: c, radius: 20.0, a1: 2.2, a2: 2.9, arc_point: c.polar(2.55, 30.0), partial: true, leader: false });
+    let want = arcs(&d);
+    let tied = |d: &Document| d.entities().find_map(|e| match &e.kind {
+        EntityKind::Dimension(x) => Some(x.assoc.iter().map(|r| (r.slot, r.kind.code(), r.segment, (r.param * 1e6).round() as i64)).collect::<Vec<_>>()),
+        _ => None,
+    });
+    let refs = tied(&d);
+    assert_eq!(refs, Some(vec![(0, 10, 2, 2_200_000), (1, 10, 2, 2_900_000), (2, 3, 2, 1_570_796)]));
+    let text = draftwork_dxf::write_string(&d);
+    assert!(text.contains("\n 40\n2.9\n 41\n2.2\n"), "written clockwise");
+    let (r, _) = draftwork_dxf::read_bytes(text.as_bytes()).unwrap();
+    assert_eq!(arcs(&r), want, "DXF");
+    assert_eq!(tied(&r), refs, "DXF");
+    let dir = std::env::temp_dir();
+    for v in [DwgVersion::R2000, DwgVersion::R2018] {
+        let path = dir.join(format!("draftwork_arcdim_clockwise_{v:?}.dwg"));
+        draftwork_dwg::write_native(&d, &path, v).unwrap();
+        let (r, _, _) = draftwork_dwg::read_file(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(r.dropped.is_empty(), "{v:?} {:?}", r.dropped);
+        assert_eq!(arcs(&r), want, "{v:?}");
+        assert_eq!(tied(&r), refs, "{v:?}");
+    }
+}

@@ -107,10 +107,61 @@ fn candidates(k: &EntityKind) -> Vec<(PointRef, u32, f64, Point2)> {
                 };
                 v.push((Mid, n, 0.5, mid));
             }
+            v.extend(arcs(k).into_iter().map(|a| (Center, a.segment, 0.0, a.center)));
             v
         }
         EntityKind::Point(p) => vec![(Node, 0, 0.0, p.pos)],
         EntityKind::Insert(i) => vec![(Insert, 0, 0.0, i.insert)],
+        _ => vec![],
+    }
+}
+
+/// An arc of an object: an arc, or an arc segment of a polyline.
+#[derive(Clone, Copy)]
+struct ArcOf {
+    /// Segment of the polyline, from 1 (0 for an arc).
+    segment: u32,
+    center: Point2,
+    radius: f64,
+    /// Angles of its first and last point, as AutoCAD gives them to its ends.
+    start: f64,
+    end: f64,
+    /// Signed: negative for a clockwise segment.
+    sweep: f64,
+    from: Point2,
+    to: Point2,
+}
+
+impl ArcOf {
+    /// Whether the angle `t` is on it.
+    fn holds(&self, t: f64) -> bool {
+        let lo = if self.sweep >= 0.0 { self.start } else { self.start + self.sweep };
+        let sweep = self.sweep.abs();
+        normalize_angle(t - lo) <= sweep + 1e-9 || normalize_angle(lo - t) <= 1e-9
+    }
+}
+
+/// The arcs of an object.
+fn arcs(k: &EntityKind) -> Vec<ArcOf> {
+    match k {
+        EntityKind::Arc(a) => vec![ArcOf {
+            segment: 0,
+            center: a.center,
+            radius: a.radius,
+            start: a.start_angle,
+            end: a.end_angle,
+            sweep: normalize_angle(a.end_angle - a.start_angle),
+            from: a.start_point(),
+            to: a.end_point(),
+        }],
+        EntityKind::Polyline(p) => (0..p.segment_count())
+            .filter_map(|i| {
+                let (a, b) = p.segment(i);
+                let (center, radius, start, sweep) = bulge_to_arc(a.pos, b.pos, a.bulge)?;
+                let start = normalize_angle(start);
+                Some(ArcOf { segment: i as u32 + 1, center, radius, start, end: start + sweep, sweep, from: a.pos, to: b.pos })
+            })
+            .collect(),
         _ => vec![],
     }
 }
@@ -120,7 +171,15 @@ fn locate(k: &EntityKind, r: &DimRef) -> Option<Point2> {
     match (k, r.kind) {
         (EntityKind::Polyline(p), PointRef::Start | PointRef::End) => {
             let n = p.vertices.len();
-            let v = r.segment.max(1) as usize - 1 + usize::from(r.kind == PointRef::End && r.param > 0.5);
+            // The end of an arc segment has the angle of its point.
+            let end = match arcs(k).into_iter().find(|a| a.segment == r.segment.max(1)) {
+                Some(a) => {
+                    let off = |t: f64| normalize_angle(r.param - t).min(normalize_angle(t - r.param));
+                    off(a.end) < off(a.start)
+                }
+                None => r.param > 0.5,
+            };
+            let v = r.segment.max(1) as usize - 1 + usize::from(r.kind == PointRef::End && end);
             let v = if v == n && p.closed { 0 } else { v };
             p.vertices.get(v).map(|v| v.pos)
         }
@@ -129,6 +188,7 @@ fn locate(k: &EntityKind, r: &DimRef) -> Option<Point2> {
         (_, PointRef::Near) => on_curve(k, r),
         (EntityKind::Circle(c), PointRef::Quadrant) => Some(c.center.polar(r.param, c.radius)),
         (EntityKind::Arc(a), PointRef::Quadrant) => Some(a.center.polar(r.param, a.radius)),
+        (EntityKind::Polyline(_), PointRef::Center) => arcs(k).into_iter().find(|a| a.segment == r.segment).map(|a| a.center),
         _ => candidates(k).into_iter().find(|(kind, seg, _, _)| *kind == r.kind && (*seg == r.segment || *seg == 0)).map(|c| c.3),
     }
 }
@@ -212,6 +272,21 @@ fn followed(r: &DimRef, before: &EntityKind, after: &EntityKind) -> Option<DimRe
         return None;
     }
     let p = locate(before, r)?;
+    // On an arc segment of a polyline: on the same arc, wherever it went.
+    if let (EntityKind::Polyline(_), EntityKind::Polyline(_)) = (before, after)
+        && let Some(a) = arcs(before).into_iter().find(|a| a.segment == r.segment)
+    {
+        let ends = matches!(r.kind, PointRef::Start | PointRef::End);
+        let same = |b: &ArcOf| near(a.center, b.center) && (a.radius - b.radius).abs() <= tolerance(a.center) && (!ends || near(p, b.from) || near(p, b.to));
+        if let Some(b) = arcs(after).into_iter().find(same) {
+            let (kind, param) = match r.kind {
+                _ if !ends => (r.kind, r.param),
+                _ if near(p, b.from) => (PointRef::Start, b.start),
+                _ => (PointRef::End, b.end),
+            };
+            return Some(DimRef { kind, segment: b.segment, param, ..*r });
+        }
+    }
     candidates(after).into_iter().find(|c| near(c.3, p)).map(|(kind, segment, param, _)| DimRef { kind, segment, param, ..*r })
 }
 
@@ -256,37 +331,32 @@ impl Document {
             .collect()
     }
 
-    /// The references of an arc length dimension: the arc it measures (its center and
-    /// radius), at its ends or, for a part of it, at the angles of the part, as
-    /// AutoCAD ties them.
+    /// The references of an arc length dimension: the arc it measures (an arc or an
+    /// arc segment of a polyline: its center and radius), at its ends or, for a part
+    /// of it, at the angles of the part, as AutoCAD ties them.
     fn arc_references(&self, d: &Dimension) -> Vec<DimRef> {
         let c = d.def_point4;
         let radius = c.distance(d.def_point2);
         let tol = tolerance(c) + radius * 1e-9;
         let (a1, a2) = ((d.def_point2 - c).angle(), (d.def_point3 - c).angle());
-        let on = |a: &Arc| {
-            let sweep = normalize_angle(a.end_angle - a.start_angle);
-            let inside = |t: f64| normalize_angle(t - a.start_angle) <= sweep + 1e-9 || normalize_angle(a.start_angle - t) <= 1e-9;
-            near(a.center, c) && (a.radius - radius).abs() <= tol && inside(a1) && inside(a2)
-        };
+        let on = |a: &ArcOf| near(a.center, c) && (a.radius - radius).abs() <= tol && a.holds(a1) && a.holds(a2);
         let p = d.def_point2;
-        let Some((id, arc)) = self.query(&BBox::new(p, p).inflate(tol)).into_iter().rev().find_map(|id| match &self.entity(id)?.kind {
-            EntityKind::Arc(a) if on(a) => Some((id, *a)),
-            _ => None,
-        }) else {
+        let Some((id, arc)) = self.query(&BBox::new(p, p).inflate(tol)).into_iter().rev().find_map(|id| Some((id, arcs(&self.entity(id)?.kind).into_iter().find(on)?))) else {
             return vec![];
         };
         let end = |slot: u8, p: Point2, t: f64| {
-            let (kind, param) = if slot == 0 && near(p, arc.start_point()) {
-                (PointRef::Start, arc.start_angle)
-            } else if slot == 1 && near(p, arc.end_point()) {
-                (PointRef::End, arc.end_angle)
+            let (kind, param) = if near(p, arc.from) {
+                (PointRef::Start, arc.start)
+            } else if near(p, arc.to) {
+                (PointRef::End, arc.end)
             } else {
                 (PointRef::Near, t)
             };
-            DimRef { slot, id, other: None, kind, segment: 0, param }
+            DimRef { slot, id, other: None, kind, segment: arc.segment, param }
         };
-        vec![end(0, d.def_point2, a1), end(1, d.def_point3, a2), DimRef { slot: 2, id, other: None, kind: PointRef::Center, segment: 0, param: 0.0 }]
+        // The center has the angle where the arc starts counter-clockwise.
+        let param = normalize_angle(arc.start.min(arc.start + arc.sweep));
+        vec![end(0, d.def_point2, a1), end(1, d.def_point3, a2), DimRef { slot: 2, id, other: None, kind: PointRef::Center, segment: arc.segment, param }]
     }
 
     /// Where a reference is now.
@@ -312,6 +382,14 @@ impl Document {
     pub fn checked_references(&self, id: EntityId, refs: Vec<DimRef>) -> Vec<DimRef> {
         let Some(EntityKind::Dimension(d)) = self.entity(id).map(|e| &e.kind) else { return vec![] };
         let close = |a: Point2, b: Point2| a.distance(b) <= 1e-7 * (1.0 + a.x.abs().max(a.y.abs()));
+        // AutoCAD ties the first point of an arc length to its first extension line,
+        // which may be the end of the arc counter-clockwise.
+        let swapped = d.dim_type == DimensionType::ArcLength
+            && refs.iter().any(|r| r.slot < 2)
+            && refs.iter().filter(|r| r.slot < 2).all(|r| self.reference_point(r).is_some_and(|p| close(p, if r.slot == 0 { d.def_point3 } else { d.def_point2 })));
+        let refs: Vec<DimRef> = if swapped { refs.into_iter().map(|r| DimRef { slot: if r.slot < 2 { 1 - r.slot } else { r.slot }, ..r }).collect() } else { refs };
+        let mut refs = refs;
+        refs.sort_by_key(|r| r.slot);
         refs.into_iter()
             .filter(|r| match circle_of(d) {
                 Some((c, radius)) => {
@@ -600,6 +678,60 @@ mod tests {
         let x = dim(&d, j);
         assert!((x.measurement - 60.0).abs() < 1e-9 && x.def_point2.approx_eq(p(70.0, 100.0), 1e-9), "{x:?}");
         assert!(x.def_point3.approx_eq(p(40.0, 80.0), 1e-9) && x.text_mid_point.approx_eq(p(65.0, 100.0), 1e-9), "{x:?}");
+    }
+
+    /// Arc lengths of arc segments of polylines, clockwise or not, whole or in part:
+    /// tied as AutoCAD ties them, they follow their segment when it changes and when
+    /// vertices are added before it.
+    #[test]
+    fn arc_lengths_of_polyline_segments_follow() {
+        use std::f64::consts::{FRAC_PI_2, PI};
+        let mut d = Document::new();
+        let pl = |pts: &[(Point2, f64)]| {
+            let mut l = Polyline::from_points(&pts.iter().map(|v| v.0).collect::<Vec<_>>(), false);
+            for (v, b) in l.vertices.iter_mut().zip(pts) {
+                v.bulge = b.1;
+            }
+            EntityKind::Polyline(l)
+        };
+        let q = (FRAC_PI_2 / 4.0).tan();
+        let shape = |dx: f64| vec![(p(dx, 0.0), 0.0), (p(40.0 + dx, 0.0), q), (p(60.0 + dx, 20.0), 0.0), (p(60.0 + dx, 50.0), q), (p(40.0 + dx, 70.0), 0.0)];
+        let a = d.add(Entity::new(Polyline::default()));
+        d.modify(a, |e| e.kind = pl(&shape(0.0)));
+        let b = d.add(Entity::new(Polyline::default()));
+        d.modify(b, |e| e.kind = pl(&[(p(0.0, -100.0), 0.0), (p(40.0, -100.0), -q), (p(60.0, -120.0), 0.0)]));
+        let arc = |center: Point2, a1: f64, a2: f64, partial: bool| DimGeom::ArcLength { center, radius: 20.0, a1, a2, arc_point: center + Vec2::new(30.0, 0.0), partial, leader: false };
+        let whole = d.create_dimension(arc(p(40.0, 20.0), -FRAC_PI_2, 0.0, false));
+        let part = d.create_dimension(arc(p(40.0, 50.0), 0.5, 1.0, true));
+        let cw = d.create_dimension(arc(p(40.0, -120.0), 0.0, FRAC_PI_2, false));
+        let refs = |d: &Document, m| dim(d, m).assoc.iter().map(|r| (r.kind, r.segment, (r.param * 1e6).round() / 1e6)).collect::<Vec<_>>();
+        let r6 = |x: f64| (x * 1e6).round() / 1e6;
+        assert_eq!(refs(&d, whole), [(PointRef::Start, 2, r6(1.5 * PI)), (PointRef::End, 2, r6(2.0 * PI)), (PointRef::Center, 2, r6(1.5 * PI))]);
+        assert_eq!(refs(&d, part), [(PointRef::Near, 4, 0.5), (PointRef::Near, 4, 1.0), (PointRef::Center, 4, 0.0)]);
+        assert_eq!(refs(&d, cw), [(PointRef::End, 2, 0.0), (PointRef::Start, 2, r6(FRAC_PI_2)), (PointRef::Center, 2, 0.0)]);
+        assert!(dim(&d, cw).assoc.iter().all(|r| r.id == b));
+        // Moved: they go with it.
+        edit(&mut d, |d| {
+            d.modify(a, |e| e.kind = pl(&shape(10.0)));
+        });
+        assert!(dim(&d, whole).def_point4.approx_eq(p(50.0, 20.0), 1e-9) && dim(&d, part).def_point2.approx_eq(p(50.0, 50.0).polar(0.5, 20.0), 1e-9));
+        // A vertex added before them: the same segments, now the next ones.
+        let mut more = shape(10.0);
+        more.insert(0, (p(-20.0, 0.0), 0.0));
+        edit(&mut d, |d| {
+            d.modify(a, |e| e.kind = pl(&more));
+        });
+        assert_eq!(refs(&d, whole).iter().map(|r| r.1).collect::<Vec<_>>(), [3, 3, 3]);
+        assert_eq!(refs(&d, part).iter().map(|r| r.1).collect::<Vec<_>>(), [5, 5, 5]);
+        // The segment made a half circle: the whole arc is measured again.
+        more[2].1 = 1.0;
+        edit(&mut d, |d| {
+            d.modify(a, |e| e.kind = pl(&more));
+        });
+        let w = dim(&d, whole);
+        assert!((w.measurement - PI * 800f64.sqrt() / 2.0).abs() < 1e-9 && w.def_point4.approx_eq(p(60.0, 10.0), 1e-9), "{w:?}");
+        d.undo();
+        assert!((dim(&d, whole).measurement - 10.0 * PI).abs() < 1e-9);
     }
 
     #[test]

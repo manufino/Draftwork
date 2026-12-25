@@ -41,6 +41,10 @@ struct W {
     group_of: std::collections::HashMap<EntityId, Vec<u64>>,
     /// Extension dictionaries of the associative dimensions still to write.
     dim_dicts: std::collections::HashMap<EntityId, u64>,
+    /// Partial arc lengths of clockwise arc segments of polylines: AutoCAD measures
+    /// them from their first point to the second along the segment, so they are
+    /// written clockwise.
+    clockwise: std::collections::HashSet<EntityId>,
     /// Handles of the objects named in `group_of`.
     member_handles: std::collections::HashMap<EntityId, u64>,
     /// Groups of the objects of the layouts, by layout (place in `LayoutsOut::paper`)
@@ -79,7 +83,7 @@ impl W {
     }
 
     fn new() -> Self {
-        Self { sources: Default::default(), untouched: Default::default(), preserved: None, mleader_styles: vec![], style_handles: Default::default(), ltype_handles: Default::default(), block_handles: Default::default(), z: 0.0, z11: false, out: String::with_capacity(1 << 20), handle: 0x20, paper: false, tables: vec![], image_defs: vec![], image_reactors: vec![], mline_styles: vec![], layer_handles: Default::default(), group_of: Default::default(), dim_dicts: Default::default(), member_handles: Default::default(), layout_members: Default::default(), layout_places: None, pending_member: None, layout_member_handles: Default::default(), vertices: None, dxf_kept: None }
+        Self { sources: Default::default(), untouched: Default::default(), preserved: None, mleader_styles: vec![], style_handles: Default::default(), ltype_handles: Default::default(), block_handles: Default::default(), z: 0.0, z11: false, out: String::with_capacity(1 << 20), handle: 0x20, paper: false, tables: vec![], image_defs: vec![], image_reactors: vec![], mline_styles: vec![], layer_handles: Default::default(), group_of: Default::default(), dim_dicts: Default::default(), clockwise: Default::default(), member_handles: Default::default(), layout_members: Default::default(), layout_places: None, pending_member: None, layout_member_handles: Default::default(), vertices: None, dxf_kept: None }
     }
 
     fn next_handle(&mut self) -> u64 {
@@ -523,6 +527,16 @@ fn write(doc: &Document, mut w: W) -> W {
                 for id in ids {
                     w.group_of.entry(id).or_default().push(assoc);
                 }
+                let clockwise = refs.iter().find(|r| r.segment > 0).and_then(|r| match &doc.entity(r.id)?.kind {
+                    EntityKind::Polyline(p) => p.vertices.get(r.segment as usize - 1).map(|v| v.bulge < 0.0),
+                    _ => None,
+                });
+                let refs = if d.dim_type == DimensionType::ArcLength && d.arc_partial && clockwise == Some(true) {
+                    w.clockwise.insert(e.id);
+                    refs.into_iter().map(|r| DimRef { slot: if r.slot < 2 { 1 - r.slot } else { r.slot }, ..r }).collect()
+                } else {
+                    refs
+                };
                 assocs.push((e, refs, dict, assoc));
             }
         }
@@ -532,6 +546,7 @@ fn write(doc: &Document, mut w: W) -> W {
     }
     w.group_of.clear();
     w.dim_dicts.clear();
+    w.clockwise.clear();
     // Paper space of the active layout.
     if let Some((p, l)) = layouts.paper.iter().enumerate().find(|(_, l)| l.active) {
         w.paper = true;
@@ -1469,16 +1484,17 @@ fn write_entity_at(w: &mut W, e: &Entity, owner: u64) {
                 }
                 DimensionType::ArcLength => {
                     let c = d.def_point4;
+                    let (p1, p2) = if w.clockwise.contains(&e.id) { (d.def_point3, d.def_point2) } else { (d.def_point2, d.def_point3) };
                     w.pair(100, "AcDbArcDimension");
-                    w.pt(13, d.def_point2);
-                    w.pt(14, d.def_point3);
+                    w.pt(13, p1);
+                    w.pt(14, p2);
                     w.pt(15, c);
                     w.pair(70, d.arc_partial as i32);
-                    w.f(40, draftwork_geom::normalize_angle((d.def_point2 - c).angle()));
-                    w.f(41, draftwork_geom::normalize_angle((d.def_point3 - c).angle()));
+                    w.f(40, draftwork_geom::normalize_angle((p1 - c).angle()));
+                    w.f(41, draftwork_geom::normalize_angle((p2 - c).angle()));
                     w.pair(71, d.arc_leader as i32);
-                    w.pt(16, d.def_point2);
-                    w.pt(17, d.def_point3);
+                    w.pt(16, p1);
+                    w.pt(17, p2);
                 }
                 DimensionType::JoggedRadius => {
                     w.pair(100, "AcDbRadialDimensionLarge");

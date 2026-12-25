@@ -250,6 +250,24 @@ fn read_associations(pairs: &[Pair]) -> Vec<Association> {
     let Some(start) = pairs.windows(2).position(|w| w[0].is(0, "SECTION") && w[1].code == 2 && w[1].value.trim().eq_ignore_ascii_case("OBJECTS")) else {
         return vec![];
     };
+    // The vertices of the polylines of the old kind (POLYLINE): AutoCAD names a segment
+    // with the polyline and its first vertex.
+    let mut vertices: HashMap<String, (String, u32)> = HashMap::new();
+    let mut owner: Option<(String, u32)> = None;
+    for r in split_records(pairs) {
+        match r.kind.as_str() {
+            "POLYLINE" => owner = r.s(5).map(|h| (h.trim().to_uppercase(), 0)),
+            "VERTEX" => {
+                if let (Some((poly, n)), Some(h)) = (owner.as_mut(), r.s(5))
+                    && r.i(70).unwrap_or(0) & 16 == 0
+                {
+                    vertices.insert(h.trim().to_uppercase(), (poly.clone(), *n));
+                    *n += 1;
+                }
+            }
+            _ => owner = None,
+        }
+    }
     split_records(&pairs[start + 2..])
         .iter()
         .filter(|r| r.kind == "DIMASSOC")
@@ -278,11 +296,18 @@ fn read_associations(pairs: &[Pair]) -> Vec<Association> {
                 let get = |c: i32| part.iter().find(|p| p.code == c);
                 let kind = get(72).and_then(|p| draftwork_core::PointRef::from_code(p.i()));
                 // Objects inside blocks are named with the inserts they are in: not followed.
-                let objects = part.iter().filter(|p| p.code == 331).count();
+                let named: Vec<String> = part.iter().filter(|p| p.code == 331).map(|p| p.value.trim().to_uppercase()).collect();
+                // A segment of a POLYLINE: the polyline and the vertex it starts from.
+                let vertex = match named.as_slice() {
+                    [poly, v] => vertices.get(v).filter(|x| x.0 == *poly).map(|x| x.1 + 1),
+                    _ => None,
+                };
+                let objects = if vertex.is_some() { 1 } else { named.len() };
                 let others = part.iter().filter(|p| p.code == 332).count();
                 let crossing = matches!(kind, Some(draftwork_core::PointRef::Intersection | draftwork_core::PointRef::Apparent));
                 if let (Some(kind), Some(h), 1, true) = (kind, get(331), objects, others == usize::from(crossing)) {
-                    let r = draftwork_core::DimRef { slot, id: Default::default(), other: None, kind, segment: get(91).map_or(0, |p| p.i().max(0) as u32), param: get(40).map_or(0.0, |p| p.f()) };
+                    let segment = vertex.unwrap_or_else(|| get(91).map_or(0, |p| p.i().max(0) as u32));
+                    let r = draftwork_core::DimRef { slot, id: Default::default(), other: None, kind, segment, param: get(40).map_or(0.0, |p| p.f()) };
                     out.push((h.value.trim().to_uppercase(), get(332).map(|p| p.value.trim().to_uppercase()), r));
                 }
             }
@@ -1367,11 +1392,15 @@ fn read_dimension(rec: &Rec) -> EntityKind {
     let (p2, p3) = match (dim_type, &arc) {
         (DimensionType::JoggedRadius, _) => jog.as_ref().map(|j| (j.pt0(15), j.pt0(13))).unwrap_or_default(),
         (DimensionType::Radius | DimensionType::Diameter, _) => (rec.pt0(15), rec.pt0(15)),
-        // The ends at the angles measured, counter-clockwise.
+        // The ends at the angles measured, counter-clockwise (AutoCAD keeps a part of a
+        // clockwise segment of a polyline clockwise: the measurement tells).
         (_, Some(a)) => {
             let c = a.pt0(15);
             let r = c.distance(a.pt0(13));
-            (c.polar(a.fd(40, 0.0), r), c.polar(a.fd(41, 0.0), r))
+            let (t1, t2) = (a.fd(40, 0.0), a.fd(41, 0.0));
+            let off = |from: f64, to: f64| (r * normalize_angle(to - from) - rec.fd(42, 0.0)).abs();
+            let (t1, t2) = if off(t2, t1) < off(t1, t2) * 0.5 { (t2, t1) } else { (t1, t2) };
+            (c.polar(t1, r), c.polar(t2, r))
         }
         _ => (rec.pt0(13), rec.pt0(14)),
     };
