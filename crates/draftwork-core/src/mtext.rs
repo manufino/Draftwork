@@ -244,6 +244,75 @@ pub fn parse(value: &str, height: f64) -> Vec<Line> {
     lines
 }
 
+/// The lines wrapped in a width as AutoCAD wraps them: at the spaces, a word wider
+/// than the width alone on its line, the spaces where a line breaks dropped.
+pub fn wrap(lines: Vec<Line>, width: f64, measure: impl Fn(&Item) -> f64) -> Vec<Line> {
+    if width <= 0.0 {
+        return lines;
+    }
+    let format_of = |i: &Item| match i {
+        Item::Text { format, .. } | Item::Stack { format, .. } => format.clone(),
+    };
+    let mut out = vec![];
+    for line in lines {
+        // Words, runs of spaces and fractions, each with its format.
+        let mut tokens: Vec<(Item, bool)> = vec![];
+        for item in line.items {
+            match item {
+                Item::Text { text, format } => {
+                    let (mut cur, mut space) = (String::new(), false);
+                    for ch in text.chars() {
+                        if !cur.is_empty() && (ch == ' ') != space {
+                            tokens.push((Item::Text { text: std::mem::take(&mut cur), format: format.clone() }, space));
+                        }
+                        space = ch == ' ';
+                        cur.push(ch);
+                    }
+                    if !cur.is_empty() {
+                        tokens.push((Item::Text { text: cur, format }, space));
+                    }
+                }
+                stack => tokens.push((stack, false)),
+            }
+        }
+        let mut cur = Line { items: vec![], format: line.format };
+        let (mut used, mut pending) = (0.0, 0.0);
+        let mut spaces: Vec<Item> = vec![];
+        for (item, space) in tokens {
+            let w = measure(&item);
+            if space {
+                pending += w;
+                spaces.push(item);
+                continue;
+            }
+            if !cur.items.is_empty() && !spaces.is_empty() && used + pending + w > width + 1e-9 {
+                let next = Line { items: vec![], format: format_of(&item) };
+                out.push(std::mem::replace(&mut cur, next));
+                (used, pending) = (0.0, 0.0);
+                spaces.clear();
+            }
+            cur.items.append(&mut spaces);
+            used += pending + w;
+            pending = 0.0;
+            cur.items.push(item);
+        }
+        cur.items.append(&mut spaces);
+        out.push(cur);
+    }
+    // Texts of one format together again.
+    for line in &mut out {
+        let mut items: Vec<Item> = vec![];
+        for item in line.items.drain(..) {
+            match (items.last_mut(), item) {
+                (Some(Item::Text { text, format }), Item::Text { text: t, format: f }) if *format == f => text.push_str(&t),
+                (_, item) => items.push(item),
+            }
+        }
+        line.items = items;
+    }
+    out
+}
+
 /// The font of a piece of a multiline text.
 #[derive(Clone, Debug)]
 pub enum Font {
@@ -340,7 +409,8 @@ impl Document {
     /// Layout of a multiline text whose formatting changes along it (`None` for the
     /// others, drawn line by line).
     pub fn mtext_layout(&self, m: &MText) -> Option<Layout> {
-        if !is_rich(&m.value) {
+        let rich = is_rich(&m.value);
+        if !rich && m.width <= 0.0 {
             return None;
         }
         let style_shx = self.shx_of(&m.style);
@@ -351,6 +421,27 @@ impl Document {
                 Some(name) => Font::Ttf(Arc::from(name.as_str())),
             }
         };
+        // Lines wrapped in the width of the text; plain texts that need no wrapping
+        // are drawn line by line.
+        let parsed = parse(&m.value, m.height);
+        let count = parsed.len();
+        let parsed = wrap(parsed, m.width, |item| {
+            let font = match item {
+                Item::Text { format, .. } | Item::Stack { format, .. } => font_of(format),
+            };
+            let me = Metrics { font: &font, style_shx: style_shx.as_ref() };
+            match item {
+                Item::Text { text, format } => me.advance(text, format),
+                Item::Stack { num, den, kind, format } => {
+                    let (wn, wd) = (me.ink(num, format).1, me.ink(den, format).1);
+                    let hs = format.height;
+                    if *kind == '#' { wn + hs / 3.0 + wd } else { wn.max(wd) }
+                }
+            }
+        });
+        if !rich && parsed.len() == count {
+            return None;
+        }
         // Each line at its base line 0: texts (x, y, text, format, font, whole line),
         // lines, ascent, descent and width.
         struct Placed {
@@ -363,7 +454,7 @@ impl Document {
             /// One plain text: placed by the renderer on its own width.
             single: bool,
         }
-        let lines: Vec<Placed> = parse(&m.value, m.height)
+        let lines: Vec<Placed> = parsed
             .into_iter()
             .map(|line| {
                 let mut p = Placed { texts: vec![], lines: vec![], rules: vec![], ascent: 0.0, descent: 0.0, width: 0.0, single: false };
@@ -584,6 +675,26 @@ mod tests {
         near(bar(&l)[0].y, 0.0, 0.05);
         near(base(&l, "A").y, -11.708, 0.05);
         near(bar(&l)[1].x, -base(&l, "A").x, 0.6);
+    }
+
+    /// Lines wrapped in the width as AutoCAD wraps them (Arial, height 10).
+    #[test]
+    fn wrapped_as_autocad() {
+        let mut doc = Document::new();
+        doc.text_styles.get_mut("Standard").unwrap().font = "arial.ttf".into();
+        let lines = |w: f64, a: u8, v: &str| {
+            let m = MText { width: w, attachment: a, ..MText::new(Point2::ZERO, 10.0, v) };
+            doc.mtext_layout(&m).map(|l| l.pieces.iter().map(|p| (p.text.value.clone(), p.text.insert.y.round())).collect::<Vec<_>>())
+        };
+        let words = |v: Vec<(String, f64)>| v.into_iter().map(|p| p.0).collect::<Vec<_>>();
+        assert_eq!(words(lines(60.0, 1, "ONE TWO THREE FOUR FIVE SIX").unwrap()), ["ONE", "TWO", "THREE", "FOUR", "FIVE SIX"]);
+        assert_eq!(lines(60.0, 1, "ONE TWO THREE").unwrap()[2].1, -43.0);
+        // A word wider than the width stays whole.
+        assert_eq!(words(lines(30.0, 1, "ABCDEFGHIJ KL").unwrap()), ["ABCDEFGHIJ", "KL"]);
+        // A fraction stays with its word; the rest goes on.
+        assert_eq!(words(lines(45.0, 1, r"AB\S1/2;CD EF GH").unwrap()), ["AB", "1", "2", "CD", "EF GH"]);
+        // Plain texts that fit are drawn line by line.
+        assert!(lines(200.0, 1, "ONE TWO").is_none());
     }
 
     /// Widths and tracking move what follows as in AutoCAD (Arial, height 10).
