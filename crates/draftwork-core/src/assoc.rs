@@ -221,6 +221,22 @@ fn slots(d: &Dimension) -> Vec<(u8, Point2)> {
         // The ends of an arc length are on the arc, its center (def_point4) the third.
         DimensionType::Angular3Point | DimensionType::ArcLength => vec![(0, d.def_point2), (1, d.def_point3), (2, d.def_point4)],
         DimensionType::Ordinate => vec![(1, d.def_point2)],
+        // The ends of the two lines of an angle.
+        DimensionType::Angular => vec![(0, d.def_point2), (1, d.def_point3), (2, d.def_point4), (3, d.definition_point)],
+        _ => vec![],
+    }
+}
+
+/// The straight segments of an object: (segment, start, end).
+fn straights(k: &EntityKind) -> Vec<(u32, Point2, Point2)> {
+    match k {
+        EntityKind::Line(l) => vec![(0, l.start, l.end)],
+        EntityKind::Polyline(p) => (0..p.segment_count())
+            .filter_map(|i| {
+                let (a, b) = p.segment(i);
+                (bulge_to_arc(a.pos, b.pos, a.bulge).is_none() && !near(a.pos, b.pos)).then_some((i as u32 + 1, a.pos, b.pos))
+            })
+            .collect(),
         _ => vec![],
     }
 }
@@ -251,6 +267,32 @@ fn near(a: Point2, b: Point2) -> bool {
 
 fn tolerance(p: Point2) -> f64 {
     1e-9 * (1.0 + p.x.abs().max(p.y.abs()))
+}
+
+/// Where `p`, a point in the angle between the lines of `d`, goes in that of `n`: at
+/// the same distance from the vertex and the same fraction of the angle.
+fn line_angle_moved(d: &Dimension, n: &Dimension, p: Point2) -> Option<Point2> {
+    use crate::dimension::{DimGeom, angular_between};
+    let (l1, l2) = ([d.def_point2, d.def_point3], [d.def_point4, d.definition_point]);
+    let (m1, m2) = ([n.def_point2, n.def_point3], [n.def_point4, n.definition_point]);
+    let Some(DimGeom::Angular { vertex, a1, a2, .. }) = angular_between(l1, l2, d.def_point5) else { return None };
+    let (v, _, _) = draftwork_geom::intersect::line_line(m1[0], m1[1], m2[0], m2[1])?;
+    // Each ray on the same line, the same way along it.
+    let ray = |a: f64| -> f64 {
+        let on = |l: [Point2; 2], m: [Point2; 2]| {
+            let d = (l[1] - l[0]).angle();
+            let same = Vec2::from_angle(a).dot(Vec2::from_angle(d)) > 0.0;
+            let e = (m[1] - m[0]).angle();
+            (Vec2::from_angle(a).cross(Vec2::from_angle(d)).abs() < 1e-9).then_some(if same { e } else { e + std::f64::consts::PI })
+        };
+        on(l1, m1).or_else(|| on(l2, m2)).unwrap_or(a)
+    };
+    let (b1, b2) = (ray(a1), ray(a2));
+    let sweep = normalize_angle(a2 - a1);
+    let f = if sweep > 0.0 { normalize_angle((p - vertex).angle() - a1) / sweep } else { 0.0 };
+    // A point outside the angle (the text, moved) keeps its angle from the first ray.
+    let t = if f <= 1.0 { b1 + f * normalize_angle(b2 - b1) } else { b1 + normalize_angle((p - vertex).angle() - a1) };
+    Some(v.polar(t, p.distance(vertex)))
 }
 
 /// The references of a dimension that follow its object through a change of its
@@ -308,6 +350,9 @@ impl Document {
         if d.dim_type == DimensionType::ArcLength {
             return self.arc_references(d);
         }
+        if d.dim_type == DimensionType::Angular {
+            return self.line_references(d);
+        }
         slots(d)
             .into_iter()
             .filter_map(|(slot, p)| {
@@ -357,6 +402,28 @@ impl Document {
         // The center has the angle where the arc starts counter-clockwise.
         let param = normalize_angle(arc.start.min(arc.start + arc.sweep));
         vec![end(0, d.def_point2, a1), end(1, d.def_point3, a2), DimRef { slot: 2, id, other: None, kind: PointRef::Center, segment: arc.segment, param }]
+    }
+
+    /// The references of the angle between two lines: the ends of the lines (or straight
+    /// segments of polylines) it was drawn from, as AutoCAD ties them.
+    fn line_references(&self, d: &Dimension) -> Vec<DimRef> {
+        let mut out = vec![];
+        for (slot, p, q) in [(0, d.def_point2, d.def_point3), (2, d.def_point4, d.definition_point)] {
+            let found = self.query(&BBox::new(p, p).inflate(tolerance(p))).into_iter().rev().find_map(|id| {
+                straights(&self.entity(id)?.kind).into_iter().find_map(|(segment, a, b)| {
+                    let r = |slot: u8, kind: PointRef| DimRef { slot, id, other: None, kind, segment, param: if kind == PointRef::End { 1.0 } else { 0.0 } };
+                    if near(p, a) && near(q, b) {
+                        Some([r(slot, PointRef::Start), r(slot + 1, PointRef::End)])
+                    } else if near(p, b) && near(q, a) {
+                        Some([r(slot, PointRef::End), r(slot + 1, PointRef::Start)])
+                    } else {
+                        None
+                    }
+                })
+            });
+            out.extend(found.into_iter().flatten());
+        }
+        out
     }
 
     /// Where a reference is now.
@@ -483,7 +550,18 @@ impl Document {
                     n.definition_point = if len > 0.0 { c + v * ((len + grown).max(0.0) / len) } else { c };
                 }
             }
-            DimensionType::Angular => {}
+            DimensionType::Angular => {
+                n.def_point2 = at(0).unwrap_or(d.def_point2);
+                n.def_point3 = at(1).unwrap_or(d.def_point3);
+                n.def_point4 = at(2).unwrap_or(d.def_point4);
+                n.definition_point = at(3).unwrap_or(d.definition_point);
+                if !own && let Some((p, t)) = line_angle_moved(d, &n, d.def_point5).zip(line_angle_moved(d, &n, d.text_mid_point)) {
+                    // The arc keeps its radius and its place in the angle, as AutoCAD
+                    // does; the text too (drawn again in the middle if not moved).
+                    n.def_point5 = p;
+                    n.text_mid_point = t;
+                }
+            }
         }
         n
     }
@@ -672,6 +750,36 @@ mod tests {
             d.erase(l);
         });
         assert_eq!(dim(&d, m).assoc.len(), 2);
+    }
+
+    /// Angles between two lines follow them, as AutoCAD moves them (its numbers).
+    #[test]
+    fn line_angles_follow() {
+        let mut d = Document::new();
+        let a = d.add(Entity::new(Line::new(p(200.0, 0.0), p(300.0, 0.0))));
+        let b = d.add(Entity::new(Line::new(p(210.0, -50.0), p(260.0, 60.0))));
+        let m = d.create_line_angle([p(200.0, 0.0), p(300.0, 0.0)], [p(210.0, -50.0), p(260.0, 60.0)], p(292.73595672, 24.06497734)).unwrap();
+        let x = dim(&d, m);
+        assert!(x.dim_type == DimensionType::Angular && x.assoc.len() == 4 && x.def_point2 == p(210.0, -50.0) && x.definition_point == p(300.0, 0.0));
+        assert!((x.measurement.to_degrees() - 65.556).abs() < 1e-3, "{}", x.measurement.to_degrees());
+        // The second line turned by 20° about its end.
+        edit(&mut d, |d| d.transform_entities(&[b], &Affine2::rotate_about(p(260.0, 60.0), 20f64.to_radians())));
+        let x = dim(&d, m);
+        assert!(x.def_point2.approx_eq(p(250.6376, -60.4672), 1e-4) && x.def_point5.approx_eq(p(312.1461, 30.8688), 1e-4), "{x:?}");
+        assert!((x.measurement.to_degrees() - 85.556).abs() < 1e-3);
+        // The first line moved: the vertex too.
+        edit(&mut d, |d| d.transform_entities(&[a], &Affine2::translation(p(0.0, 10.0))));
+        assert!(dim(&d, m).def_point4 == p(200.0, 10.0));
+        // A straight segment of a polyline and a line.
+        let pl = d.add(Entity::new(Polyline::from_points(&[p(0.0, 300.0), p(100.0, 300.0), p(100.0, 400.0)], false)));
+        d.add(Entity::new(Line::new(p(0.0, 200.0), p(100.0, 200.0))));
+        let m = d.create_line_angle([p(0.0, 200.0), p(100.0, 200.0)], [p(100.0, 300.0), p(100.0, 400.0)], p(73.07417596, 246.63689527)).unwrap();
+        let r = dim(&d, m).assoc;
+        assert!(r.len() == 4 && r[0].segment == 2 && r[0].kind == PointRef::Start && r[1].kind == PointRef::End, "{r:?}");
+        edit(&mut d, |d| d.transform_entities(&[pl], &Affine2::translation(p(50.0, 30.0))));
+        let x = dim(&d, m);
+        assert!(x.def_point2 == p(150.0, 330.0) && x.def_point3 == p(150.0, 430.0) && x.def_point4 == p(0.0, 200.0), "{x:?}");
+        assert!((x.measurement.to_degrees() - 90.0).abs() < 1e-9);
     }
 
     #[test]

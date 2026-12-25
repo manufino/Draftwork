@@ -1242,6 +1242,17 @@ impl Document {
 
     /// Creates a dimension entity (and its geometry block) with the current style.
     pub fn create_dimension(&mut self, geom: DimGeom) -> EntityId {
+        self.new_dimension(geom, None)
+    }
+
+    /// Creates the dimension of the angle between two lines (as the ends of each) that
+    /// contains `arc_point`, kept as the lines, as AutoCAD does: it follows them.
+    pub fn create_line_angle(&mut self, first: [Point2; 2], second: [Point2; 2], arc_point: Point2) -> Option<EntityId> {
+        let geom = angular_between(first, second, arc_point)?;
+        Some(self.new_dimension(geom, Some((first, second))))
+    }
+
+    fn new_dimension(&mut self, geom: DimGeom, lines: Option<([Point2; 2], [Point2; 2])>) -> EntityId {
         let mut st = self.current_dim_style();
         if st.annotative {
             st.scale = self.header.annotation_scale.max(1e-9);
@@ -1310,6 +1321,18 @@ impl Document {
             breaks: vec![],
             arc_leader: matches!(geom, DimGeom::ArcLength { leader: true, .. }),
         };
+        let mut dim = dim;
+        // AutoCAD keeps the second line in 13 and 14, the first in 15 and 10.
+        if let (Some((first, second)), DimGeom::Angular { vertex, a1, a2, arc_point }) = (lines, geom) {
+            // Its arc point at a third of the angle, as AutoCAD keeps it.
+            let arc_point = vertex.polar(a1 + ccw_sweep(a1, a2) / 3.0, vertex.distance(arc_point));
+            dim.dim_type = DimensionType::Angular;
+            dim.def_point2 = second[0];
+            dim.def_point3 = second[1];
+            dim.def_point4 = first[0];
+            dim.definition_point = first[1];
+            dim.def_point5 = arc_point;
+        }
         let refs = if self.header.dim_assoc { self.find_references(&dim) } else { vec![] };
         let mut e = self.new_entity(dim);
         e.color = self.header.current_color;

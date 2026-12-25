@@ -288,7 +288,8 @@ impl Command for DimAngularCmd {
                         self.arc = Some((a.center, a.start_angle, a.end_angle));
                         return Step::Prompt(Prompt::point("Specify dimension arc line location"));
                     }
-                    Some(EntityKind::Line(l)) => {
+                    Some(k) if line_at(&k, p).is_some() => {
+                        let l = line_at(&k, p).unwrap();
                         if self.first.is_none() {
                             self.first = Some((l, p));
                             return Step::Prompt(Prompt::entity("Select second line"));
@@ -306,8 +307,12 @@ impl Command for DimAngularCmd {
                 Step::Prompt(Prompt::entity(if self.first.is_none() { "Select arc or first line" } else { "Select second line" }))
             }
             Input::Point(p) => {
-                if let Some(g) = self.geom(p) {
-                    let id = ctx.doc.create_dimension(g);
+                // Between two lines: tied to them, as AutoCAD does.
+                let id = match (self.first, self.second) {
+                    (Some((a, _)), Some((b, _))) => ctx.doc.create_line_angle([a.start, a.end], [b.start, b.end], p),
+                    _ => self.geom(p).map(|g| ctx.doc.create_dimension(g)),
+                };
+                if let Some(id) = id {
                     ctx.print(fmt_measure_as(ctx.doc, id, "Angle = {}"));
                 }
                 Step::Done
@@ -318,6 +323,26 @@ impl Command for DimAngularCmd {
 
     fn preview(&self, doc: &Document, cursor: Point2) -> Vec<Entity> {
         self.geom(cursor).map(|g| preview_of(doc, &g)).unwrap_or_default()
+    }
+}
+
+/// A line, or the straight segment of a polyline nearest to `p`.
+fn line_at(kind: &EntityKind, p: Point2) -> Option<Line> {
+    match kind {
+        EntityKind::Line(l) => Some(*l),
+        EntityKind::Polyline(pl) => (0..pl.segment_count())
+            .filter_map(|i| {
+                let (v1, v2) = pl.segment(i);
+                if v1.bulge.abs() > 1e-12 || v1.pos == v2.pos {
+                    return None;
+                }
+                let d = v2.pos - v1.pos;
+                let t = ((p - v1.pos).dot(d) / d.dot(d)).clamp(0.0, 1.0);
+                Some((p.distance(v1.pos + d * t), Line { start: v1.pos, end: v2.pos }))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|x| x.1),
+        _ => None,
     }
 }
 

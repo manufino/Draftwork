@@ -264,8 +264,10 @@ and automation.
    dimension style dialog and in DXF and DWG of every version. DIMBREAK (automatic,
    by object, manual, remove, many dimensions at once; the gaps follow the objects
    that cross the dimension; the break size of the styles), kept in DXF and DWG 2000
-   to 2018 with those of AutoCAD. Missing: associations in layouts, with objects
-   inside blocks, of angles between two lines and of points that are not where their
+   to 2018 with those of AutoCAD. Angles between two lines (also straight segments of
+   polylines, old or new kind) tied to the lines and following them as AutoCAD does,
+   in DXF and DWG 2000 to 2018. Missing: associations in layouts, with objects
+   inside blocks and of points that are not where their
    dimension is (reported when the file is opened, lost when saving); per-dimension
    unit overrides and stacked fractions; text alignment (left, right) in DIMTEDIT; FIELD in texts (date, file name, area...).
 5. **Blocks**, in this order:
