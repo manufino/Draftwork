@@ -115,8 +115,25 @@ pub fn appid(r: &Rec) -> Vec<u8> {
     finish(o)
 }
 
-pub fn dimstyle(r: &Rec, ctx: &Ctx) -> Vec<u8> {
-    let mut o = start(69, r.handle());
+/// The xdata of the dimension variables AutoCAD 2000 and 2004 files keep that way.
+const DIMSTYLE_XDATA: [&str; 2] = ["ACAD_DSTYLE_DIMARC_LENGTH_SYMBOL", "ACAD_DSTYLE_DIMJOGGED_JOGANGLE_SYMBOL"];
+
+/// A DIMSTYLE: `full` is the record with its xdata.
+pub fn dimstyle(r: &Rec, full: &Rec, ctx: &Ctx) -> Vec<u8> {
+    // DIMARCSYM and DIMJOGANG: fields since AutoCAD 2007, xdata before.
+    let xdata = |app: &str, code: i32, nth: usize| -> Option<String> {
+        let at = full.pairs.iter().position(|(c, v)| *c == 1001 && v.eq_ignore_ascii_case(app))?;
+        full.pairs[at + 1..].iter().take_while(|(c, _)| *c != 1001).filter(|(c, _)| *c == code).nth(nth).map(|(_, v)| v.trim().to_string())
+    };
+    let arc_symbol = xdata(DIMSTYLE_XDATA[0], 1070, 1).and_then(|v| v.parse::<i16>().ok()).unwrap_or(0);
+    let jog_angle = xdata(DIMSTYLE_XDATA[1], 1040, 0).and_then(|v| v.parse::<f64>().ok()).unwrap_or(std::f64::consts::FRAC_PI_4);
+    let eed: Vec<(u64, Vec<u8>)> = if r2007() {
+        vec![]
+    } else {
+        let kept: Vec<u64> = DIMSTYLE_XDATA.iter().filter_map(|a| ctx.appids.get(&a.to_uppercase()).copied()).collect();
+        super::enc::eed(full, ctx).into_iter().filter(|(h, _)| kept.contains(h)).collect()
+    };
+    let mut o = super::enc::start_eed(69, r.handle(), &eed);
     table_entry(&mut o, r);
     let d = &mut o.d;
     d.t(&r.s(3));
@@ -126,7 +143,7 @@ pub fn dimstyle(r: &Rec, ctx: &Ctx) -> Vec<u8> {
     }
     if r2007() {
         d.bd(1.0); // DIMFXL
-        d.bd(std::f64::consts::FRAC_PI_4); // DIMJOGANG
+        d.bd(jog_angle); // DIMJOGANG
         d.bs(0); // DIMTFILL
         d.cmc(0); // DIMTFILLCLR
     }
@@ -137,7 +154,7 @@ pub fn dimstyle(r: &Rec, ctx: &Ctx) -> Vec<u8> {
         d.bs(r.i(code, def) as i16);
     }
     if r2007() {
-        d.bs(0); // DIMARCSYM
+        d.bs(arc_symbol); // DIMARCSYM
     }
     for (code, def) in [(140, 0.18), (141, 0.09), (142, 0.0), (143, 25.4), (144, 1.0), (145, 0.0), (146, 1.0), (147, 0.09), (148, 0.0)] {
         d.bd(r.f(code, def));

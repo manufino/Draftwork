@@ -1606,3 +1606,7 @@ str	Jogged radius dimension	Cota de raio com quebra
 str	Specify center location override	Especifique a posição do centro substituto
 str	Specify jog location	Especifique a posição da quebra
 str	Jogged	Com quebra
+str	Arc length symbol	Símbolo de comprimento de arco
+str	Preceding dimension text	Antes do texto da cota
+str	Above dimension text	Acima do texto da cota
+str	Jog angle of radius dimensions	Ângulo da quebra nas cotas de raio

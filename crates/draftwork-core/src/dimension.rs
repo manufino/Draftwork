@@ -291,6 +291,11 @@ pub struct DimStyle {
     pub alt_round_off: f64,
     /// DIMAPOST: suffix of the alternate units (or a pattern with "[]").
     pub alt_suffix: String,
+    /// DIMARCSYM: the arc symbol of arc lengths before the text (0), above it (1) or
+    /// none (2).
+    pub arc_symbol: u8,
+    /// DIMJOGANG: angle of the jog of jogged radii (radians).
+    pub jog_angle: f64,
 }
 
 impl DimStyle {
@@ -336,6 +341,8 @@ impl DimStyle {
             alt_zero_suppression: 0,
             alt_round_off: 0.0,
             alt_suffix: String::new(),
+            arc_symbol: 0,
+            jog_angle: PI / 4.0,
         }
     }
 
@@ -446,15 +453,15 @@ pub enum DimGeom {
 }
 
 /// The jog of a jogged radius: its two ends, from the line of the shown center to the
-/// line of the true one, crossing at 45° the middle of the two lines (where `jog` is
-/// taken to).
-pub fn jog_ends(center: Point2, chord: Point2, shown: Point2, jog: Point2) -> (Point2, Point2) {
+/// line of the true one, crossing the middle of the two lines (where `jog` is taken to)
+/// at `angle` (DIMJOGANG).
+pub fn jog_ends(center: Point2, chord: Point2, shown: Point2, jog: Point2, angle: f64) -> (Point2, Point2) {
     let d = (chord - center).normalize();
     let d = if d.length() == 0.0 { Vec2::X } else { d };
     let n = d.perp();
     let mid = (shown - Point2::ZERO).dot(n) / 2.0 + (center - Point2::ZERO).dot(n) / 2.0;
     let j = jog + n * (mid - (jog - Point2::ZERO).dot(n));
-    let u = Vec2::from_angle(d.angle() + PI / 4.0);
+    let u = Vec2::from_angle(d.angle() + if angle.sin().abs() > 1e-6 { angle } else { PI / 4.0 });
     let t = (center - j).dot(n) / u.dot(n);
     (j - u * t, j + u * t)
 }
@@ -793,18 +800,33 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
             b.measure = text_override.is_none().then_some(value);
             let tp = center.polar(mid, rd);
             b.text(tp, mid - FRAC_PI_2, &txt, false);
-            // The arc symbol before the text (DIMARCSYM 0), on its base line.
+            // The arc symbol before the text, on its base line, or over the text (as
+            // AutoCAD draws them).
             let a = readable(mid - FRAC_PI_2);
             let (dir, up) = (Vec2::from_angle(a), Vec2::from_angle(a).perp());
             let h = st.text_height * s;
-            let r = h * 0.96;
-            let at = tp + up * (st.text_gap * s) - dir * (b.text_width(&txt) / 2.0 + r);
-            b.out.push(Entity::new(Arc { center: at, radius: r, start_angle: a, end_angle: normalize_angle(a + PI) }).with_color(st.text_color));
+            let base = tp + up * (st.text_gap * s);
+            match st.arc_symbol {
+                0 => {
+                    let r = h * 0.96;
+                    let at = base - dir * (b.text_width(&txt) / 2.0 + r);
+                    b.out.push(Entity::new(Arc { center: at, radius: r, start_angle: a, end_angle: normalize_angle(a + PI) }).with_color(st.text_color));
+                }
+                1 => {
+                    let half = 0.761;
+                    let u = a + FRAC_PI_2;
+                    b.out.push(
+                        Entity::new(Arc { center: base + up * (h / 2.0), radius: h * 1.307, start_angle: normalize_angle(u - half), end_angle: normalize_angle(u + half) })
+                            .with_color(st.text_color),
+                    );
+                }
+                _ => {}
+            }
             (value, txt, tp)
         }
         DimGeom::JoggedRadius { center, chord, shown, jog, text_point } => {
             let radius = center.distance(chord);
-            let (a, b2) = jog_ends(center, chord, shown, jog);
+            let (a, b2) = jog_ends(center, chord, shown, jog, st.jog_angle);
             b.line(shown, a);
             b.line(a, b2);
             b.line(b2, chord);
@@ -854,7 +876,7 @@ fn vertex_of(g: &DimGeom) -> Point2 {
         DimGeom::ArcLength { center, .. } => center,
         // The jog where it is drawn.
         DimGeom::JoggedRadius { center, chord, shown, jog, .. } => {
-            let (a, b) = jog_ends(center, chord, shown, jog);
+            let (a, b) = jog_ends(center, chord, shown, jog, PI / 4.0);
             a.midpoint(b)
         }
         _ => Point2::ZERO,
@@ -1333,5 +1355,35 @@ mod tests {
         let st = DimStyle::iso25("ISO-25");
         let b = build(&st, &DimGeom::Angular { vertex: Point2::ZERO, a1: 0.0, a2: FRAC_PI_2, arc_point: Point2::new(10.0, 10.0) }, None);
         assert_eq!(b.text, "90°");
+    }
+
+    /// DIMARCSYM: the arc symbol before the text, above it or none; DIMJOGANG: the jog.
+    #[test]
+    fn arc_symbol_and_jog_angle() {
+        let mut st = DimStyle::iso25("ISO-25");
+        let arc = DimGeom::ArcLength { center: Point2::ZERO, radius: 10.0, a1: 0.0, a2: FRAC_PI_2, arc_point: Point2::new(15.0, 15.0), partial: false, leader: false };
+        // The arcs drawn besides the dimension arc: the symbol.
+        let symbol = |st: &DimStyle| -> Vec<Arc> {
+            build(st, &arc, None).entities.iter().filter_map(|e| match &e.kind {
+                EntityKind::Arc(a) if a.center != Point2::ZERO => Some(*a),
+                _ => None,
+            }).collect()
+        };
+        assert_eq!(symbol(&st).len(), 1);
+        st.arc_symbol = 1;
+        let above = symbol(&st);
+        // Over the text (at 45°), as AutoCAD draws it: radius 3.27, from 1.4° to 88.6°.
+        assert!(above.len() == 1 && (above[0].radius - 3.2675).abs() < 1e-3 && (above[0].start_angle.to_degrees() - 1.4).abs() < 0.1, "{above:?}");
+        st.arc_symbol = 2;
+        assert!(symbol(&st).is_empty());
+        // The jog at 60° from the dimension line, as AutoCAD draws it with DIMJOGANG 60.
+        st.jog_angle = 60f64.to_radians();
+        let jog = DimGeom::JoggedRadius { center: Point2::ZERO, chord: Point2::new(47.434165, 15.811388), shown: Point2::new(80.0, -20.0), jog: Point2::new(70.0, 0.0), text_point: Point2::new(60.0, 20.0) };
+        let lines: Vec<Line> = build(&st, &jog, None).entities.iter().filter_map(|e| match &e.kind {
+            EntityKind::Line(l) => Some(*l),
+            _ => None,
+        }).collect();
+        let near = |a: Point2, b: Point2| a.distance(b) < 1e-3;
+        assert!(lines.iter().any(|l| near(l.start, Point2::new(64.87564, -25.04145)) && near(l.end, Point2::new(75.12436, 25.04145))), "{lines:?}");
     }
 }

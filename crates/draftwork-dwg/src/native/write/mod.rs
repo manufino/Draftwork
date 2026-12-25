@@ -314,8 +314,8 @@ fn build(
             "BLOCK_RECORD" => 48,
             _ => continue,
         };
-        for r in &table.entries {
-            let r = &r.without_xdata();
+        for full in &table.entries {
+            let r = &full.without_xdata();
             let h = r.handle();
             let bytes = match name.as_str() {
                 "VPORT" => tables::vport(r),
@@ -323,7 +323,7 @@ fn build(
                 "LAYER" => tables::layer(r, &ctx),
                 "STYLE" => tables::style(r),
                 "APPID" => tables::appid(r),
-                "DIMSTYLE" => tables::dimstyle(r, &ctx),
+                "DIMSTYLE" => tables::dimstyle(r, full, &ctx),
                 "BLOCK_RECORD" => {
                     let Some(info) = infos.get(&h) else {
                         return Err(format!("block record {} has no BLOCK", r.s(2)));

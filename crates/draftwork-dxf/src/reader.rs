@@ -645,6 +645,18 @@ fn read_tables(pairs: &[Pair], doc: &mut Document, records: &mut HashMap<String,
                 if d.annotative && d.scale <= 0.0 {
                     d.scale = 1.0;
                 }
+                // The arc symbol and the jog angle: codes of DXF 2007 and later, xdata
+                // of the older files.
+                let xdata = |app: &str, code: i32, nth: usize| {
+                    let at = rec.pairs.iter().position(|p| p.is(1001, app))?;
+                    rec.pairs[at + 1..].iter().take_while(|p| p.code != 1001).filter(|p| p.code == code).nth(nth).cloned()
+                };
+                if let Some(v) = rec.i(90).or_else(|| xdata("ACAD_DSTYLE_DIMARC_LENGTH_SYMBOL", 1070, 1).map(|p| p.i())) {
+                    d.arc_symbol = v.clamp(0, 2) as u8;
+                }
+                if let Some(v) = rec.f(50).map(deg_to_rad).or_else(|| xdata("ACAD_DSTYLE_DIMJOGGED_JOGANGLE_SYMBOL", 1040, 0).map(|p| p.f())) {
+                    d.jog_angle = v;
+                }
                 // Files without $CANNOSCALE (R2000, as written by Draftwork) keep the
                 // annotation scale in the DIMSCALE of the annotative styles.
                 if d.annotative && doc.header.annotation_scale == 1.0 {

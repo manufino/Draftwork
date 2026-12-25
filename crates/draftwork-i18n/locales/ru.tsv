@@ -1606,3 +1606,7 @@ str	Jogged radius dimension	Размер радиуса с изломом
 str	Specify center location override	Положение заменяющего центра
 str	Specify jog location	Положение излома
 str	Jogged	С изломом
+str	Arc length symbol	Символ длины дуги
+str	Preceding dimension text	Перед размерным текстом
+str	Above dimension text	Над размерным текстом
+str	Jog angle of radius dimensions	Угол излома размеров радиуса

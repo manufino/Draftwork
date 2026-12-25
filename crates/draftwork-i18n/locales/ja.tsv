@@ -1606,3 +1606,7 @@ str	Jogged radius dimension	折り曲げ半径寸法
 str	Specify center location override	優先する中心の位置を指定
 str	Specify jog location	折り曲げの位置を指定
 str	Jogged	折り曲げ
+str	Arc length symbol	弧長記号
+str	Preceding dimension text	寸法値の前
+str	Above dimension text	寸法値の上
+str	Jog angle of radius dimensions	半径寸法の折り曲げ角度

@@ -1606,3 +1606,7 @@ str	Jogged radius dimension	Cote de rayon raccourcie
 str	Specify center location override	Spécifiez l'emplacement du centre de remplacement
 str	Specify jog location	Spécifiez l'emplacement du raccourci
 str	Jogged	Raccourcie
+str	Arc length symbol	Symbole de longueur d'arc
+str	Preceding dimension text	Avant le texte de cote
+str	Above dimension text	Au-dessus du texte de cote
+str	Jog angle of radius dimensions	Angle de raccourci des cotes de rayon

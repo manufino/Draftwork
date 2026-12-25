@@ -889,6 +889,13 @@ fn write_tables(w: &mut W, doc: &Document, block_records: &[(String, u64)], layo
     w.pair(0, "ENDTAB");
 
     let mut apps: Vec<String> = ["ACAD", "AcadAnnotative", "DRAFTWORK"].map(String::from).to_vec();
+    // The arc symbol and the jog angle of the dimension styles (xdata in AutoCAD 2000).
+    if doc.dim_styles.iter().any(|d| d.arc_symbol != 0) {
+        apps.push("ACAD_DSTYLE_DIMARC_LENGTH_SYMBOL".into());
+    }
+    if doc.dim_styles.iter().any(|d| (d.jog_angle - std::f64::consts::FRAC_PI_4).abs() > 1e-12) {
+        apps.push("ACAD_DSTYLE_DIMJOGGED_JOGANGLE_SYMBOL".into());
+    }
     if let Some(p) = &doc.preserved {
         let lists = p.eed.values().chain(p.objects.values().map(|o| &o.eed));
         let mut more: Vec<String> = lists.flatten().map(|x| x.0.clone()).collect();
@@ -987,6 +994,17 @@ fn write_tables(w: &mut W, doc: &Document, block_records: &[(String, u64)], layo
                 w.pair(1070, 1);
                 w.pair(1070, 1);
                 w.pair(1002, "}");
+            }
+            // As AutoCAD writes them in AutoCAD 2000 files.
+            if d.arc_symbol != 0 {
+                w.pair(1001, "ACAD_DSTYLE_DIMARC_LENGTH_SYMBOL");
+                w.pair(1070, 379);
+                w.pair(1070, d.arc_symbol);
+            }
+            if (d.jog_angle - std::f64::consts::FRAC_PI_4).abs() > 1e-12 {
+                w.pair(1001, "ACAD_DSTYLE_DIMJOGGED_JOGANGLE_SYMBOL");
+                w.pair(1070, 384);
+                w.f(1040, d.jog_angle);
             }
         }
     }

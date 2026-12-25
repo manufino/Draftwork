@@ -1606,3 +1606,7 @@ str	Jogged radius dimension	꺾기 반지름 치수
 str	Specify center location override	중심 위치 재지정 지정
 str	Specify jog location	꺾기 위치 지정
 str	Jogged	꺾기
+str	Arc length symbol	호 길이 기호
+str	Preceding dimension text	치수 문자 앞
+str	Above dimension text	치수 문자 위
+str	Jog angle of radius dimensions	반지름 치수의 꺾기 각도

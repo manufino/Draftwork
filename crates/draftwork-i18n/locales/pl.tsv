@@ -1606,3 +1606,7 @@ str	Jogged radius dimension	Łamany wymiar promienia
 str	Specify center location override	Określ położenie zastępczego środka
 str	Specify jog location	Określ położenie załamania
 str	Jogged	Łamany
+str	Arc length symbol	Symbol długości łuku
+str	Preceding dimension text	Przed tekstem wymiaru
+str	Above dimension text	Nad tekstem wymiaru
+str	Jog angle of radius dimensions	Kąt załamania wymiarów promienia

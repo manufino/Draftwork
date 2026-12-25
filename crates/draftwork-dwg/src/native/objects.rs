@@ -641,6 +641,13 @@ impl<'a> Decoder<'a> {
             }
             obj.push(5, V::H(handle));
             self.object(&mut o, &mut obj)?;
+            // Dimension styles of AutoCAD 2000 and 2004 keep some variables as xdata.
+            if kind == "DIMSTYLE" {
+                for (app, data) in &eed {
+                    obj.push(1001, V::Name(*app));
+                    eed_codes(data, ver, &mut obj.codes);
+                }
+            }
         }
         Ok(Some(obj))
     }
@@ -2039,7 +2046,8 @@ impl<'a> Decoder<'a> {
                 }
                 if ver >= Ver::R2007 {
                     o.d.bd()?; // DIMFXL
-                    o.d.bd()?; // DIMJOGANG
+                    let jog = o.d.bd()?;
+                    obj.f(50, jog.to_degrees()); // DIMJOGANG
                     o.d.bs()?; // DIMTFILL
                     o.cmc()?; // DIMTFILLCLR
                 }
@@ -2052,7 +2060,8 @@ impl<'a> Decoder<'a> {
                     obj.i(code, v as i64); // DIMTAD, DIMZIN, DIMAZIN
                 }
                 if ver >= Ver::R2007 {
-                    o.d.bs()?; // DIMARCSYM
+                    let sym = o.d.bs()?;
+                    obj.i(90, sym as i64); // DIMARCSYM
                 }
                 for code in [140, 141, 142, 143, 144, 145, 146, 147, 148] {
                     bd(o, obj, code)?; // DIMTXT ... DIMALTRND

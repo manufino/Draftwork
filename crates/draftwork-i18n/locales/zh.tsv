@@ -1606,3 +1606,7 @@ str	Jogged radius dimension	折弯半径标注
 str	Specify center location override	指定图示中心位置
 str	Specify jog location	指定折弯位置
 str	Jogged	折弯
+str	Arc length symbol	弧长符号
+str	Preceding dimension text	标注文字的前缀
+str	Above dimension text	标注文字的上方
+str	Jog angle of radius dimensions	半径折弯标注的折弯角度

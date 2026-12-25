@@ -1924,6 +1924,21 @@ fn dimstyle_manager(app: &mut DraftworkApp, ui: &mut Ui) {
                         });
                         ui.end_row();
                         num(ui, "Arrow size", &mut st.arrow_size);
+                        // Arc length symbol (DIMARCSYM) and jog angle (DIMJOGANG).
+                        ui.label(t!("Arc length symbol"));
+                        let symbols = ["Preceding dimension text", "Above dimension text", "None"];
+                        ComboBox::from_id_salt("dim_arcsym").selected_text(t!(symbols[st.arc_symbol.min(2) as usize])).show_ui(ui, |ui| {
+                            for (i, n) in symbols.iter().enumerate() {
+                                ui.selectable_value(&mut st.arc_symbol, i as u8, t!(n));
+                            }
+                        });
+                        ui.end_row();
+                        ui.label(t!("Jog angle of radius dimensions"));
+                        let mut deg = st.jog_angle.to_degrees();
+                        if ui.add(DragValue::new(&mut deg).speed(1.0).range(5.0..=90.0).suffix("°").max_decimals(2)).changed() {
+                            st.jog_angle = deg.to_radians();
+                        }
+                        ui.end_row();
                     }
                     1 => {
                         // Text: style, color, height and placement (DIMTXSTY, DIMTAD).

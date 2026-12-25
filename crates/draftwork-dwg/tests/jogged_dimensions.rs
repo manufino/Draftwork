@@ -86,3 +86,30 @@ fn jogged_dimensions_in_every_version() {
     assert_eq!(want[0].4 .1, -15000);
     check(&d, "new", &want);
 }
+
+/// The arc symbol (DIMARCSYM) and the jog angle (DIMJOGANG) of the dimension styles:
+/// fields of AutoCAD 2007 and later, xdata of AutoCAD 2000 and 2004.
+#[test]
+fn arc_symbol_and_jog_angle_of_the_styles() {
+    let styles = |d: &Document| -> Vec<(String, u8, i64)> {
+        let mut v: Vec<_> = d.dim_styles.iter().filter(|s| s.name.starts_with("STILE")).map(|s| (s.name.clone(), s.arc_symbol, (s.jog_angle.to_degrees() * 1000.0).round() as i64)).collect();
+        v.sort();
+        v
+    };
+    let want = vec![("STILE2".to_string(), 1, 30000), ("STILE3".to_string(), 2, 60000)];
+    for f in ["dimstyle_arc_jog_2000.dwg", "dimstyle_arc_jog_2004.dwg", "dimstyle_arc_jog_2018.dwg"] {
+        let (d, _, _) = draftwork_dwg::read_file(format!("{}/tests/data/{f}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        assert_eq!(styles(&d), want, "{f}");
+        for v in [DwgVersion::R2000, DwgVersion::R2004, DwgVersion::R2010, DwgVersion::R2018] {
+            let path = out().join(format!("draftwork_dimstyle_{v:?}_{f}"));
+            draftwork_dwg::write_native(&d, &path, v).unwrap();
+            let (r, _, _) = draftwork_dwg::read_file(&path).unwrap();
+            assert_eq!(styles(&r), want, "{f} {v:?}");
+            if std::env::var_os("DRAFTWORK_OUT").is_none() {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+        let (r, _) = draftwork_dxf::read_bytes(draftwork_dxf::write_string(&d).as_bytes()).unwrap();
+        assert_eq!(styles(&r), want, "{f} DXF");
+    }
+}

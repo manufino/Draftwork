@@ -1606,3 +1606,7 @@ str	Jogged radius dimension	Kırık yarıçap ölçüsü
 str	Specify center location override	Yerine geçen merkezin konumunu belirtin
 str	Specify jog location	Kırığın konumunu belirtin
 str	Jogged	Kırık
+str	Arc length symbol	Yay uzunluğu simgesi
+str	Preceding dimension text	Ölçü metninden önce
+str	Above dimension text	Ölçü metninin üstünde
+str	Jog angle of radius dimensions	Yarıçap ölçülerinin kırık açısı

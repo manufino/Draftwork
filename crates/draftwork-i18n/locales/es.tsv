@@ -1606,3 +1606,7 @@ str	Jogged radius dimension	Cota de radio con recodo
 str	Specify center location override	Precise la ubicación del centro sustituto
 str	Specify jog location	Precise la ubicación del recodo
 str	Jogged	Con recodo
+str	Arc length symbol	Símbolo de longitud de arco
+str	Preceding dimension text	Antes del texto de cota
+str	Above dimension text	Encima del texto de cota
+str	Jog angle of radius dimensions	Ángulo del recodo en cotas de radio

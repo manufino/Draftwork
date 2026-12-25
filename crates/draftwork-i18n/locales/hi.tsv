@@ -1606,3 +1606,7 @@ str	Jogged radius dimension	जॉग्ड त्रिज्या आया�
 str	Specify center location override	वैकल्पिक केंद्र का स्थान निर्दिष्ट करें
 str	Specify jog location	जॉग का स्थान निर्दिष्ट करें
 str	Jogged	जॉग्ड
+str	Arc length symbol	चाप लंबाई प्रतीक
+str	Preceding dimension text	आयाम पाठ से पहले
+str	Above dimension text	आयाम पाठ के ऊपर
+str	Jog angle of radius dimensions	त्रिज्या आयामों का जॉग कोण

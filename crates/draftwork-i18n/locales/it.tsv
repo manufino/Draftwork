@@ -1835,3 +1835,7 @@ str	Jogged radius dimension	Quota raggio con spezzata
 str	Specify center location override	Specificare la posizione del centro sostitutivo
 str	Specify jog location	Specificare la posizione della spezzata
 str	Jogged	Con spezzata
+str	Arc length symbol	Simbolo lunghezza arco
+str	Preceding dimension text	Prima del testo di quota
+str	Above dimension text	Sopra il testo di quota
+str	Jog angle of radius dimensions	Angolo della spezzata nelle quote di raggio

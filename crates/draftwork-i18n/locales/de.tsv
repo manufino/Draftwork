@@ -1606,3 +1606,7 @@ str	Jogged radius dimension	Verkürzte Radiusbemaßung
 str	Specify center location override	Position des Ersatzmittelpunkts angeben
 str	Specify jog location	Position der Verkürzung angeben
 str	Jogged	Verkürzt
+str	Arc length symbol	Bogenlängensymbol
+str	Preceding dimension text	Vor dem Bemaßungstext
+str	Above dimension text	Über dem Bemaßungstext
+str	Jog angle of radius dimensions	Verkürzungswinkel der Radiusbemaßungen
