@@ -13,7 +13,7 @@ members = [
 default-members = ["crates/draftwork-app"]
 
 [workspace.package]
-version = "0.2.10"
+version = "0.2.11"
 edition = "2024"
 authors = ["Manuel Finessi"]
 license = "LicenseRef-Apache-2.0-with-Commons-Clause"

@@ -955,7 +955,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "draftwork-app"
-version = "0.2.10"
+version = "0.2.11"
 dependencies = [
  "ab_glyph",
  "bytemuck",
@@ -980,7 +980,7 @@ dependencies = [
 
 [[package]]
 name = "draftwork-commands"
-version = "0.2.10"
+version = "0.2.11"
 dependencies = [
  "draftwork-core",
  "draftwork-geom",
@@ -990,7 +990,7 @@ dependencies = [
 
 [[package]]
 name = "draftwork-core"
-version = "0.2.10"
+version = "0.2.11"
 dependencies = [
  "draftwork-geom",
  "draftwork-i18n",
@@ -999,7 +999,7 @@ dependencies = [
 
 [[package]]
 name = "draftwork-dwg"
-version = "0.2.10"
+version = "0.2.11"
 dependencies = [
  "draftwork-commands",
  "draftwork-core",
@@ -1013,7 +1013,7 @@ dependencies = [
 
 [[package]]
 name = "draftwork-dxf"
-version = "0.2.10"
+version = "0.2.11"
 dependencies = [
  "draftwork-core",
  "draftwork-geom",
@@ -1025,18 +1025,18 @@ dependencies = [
 
 [[package]]
 name = "draftwork-geom"
-version = "0.2.10"
+version = "0.2.11"
 
 [[package]]
 name = "draftwork-i18n"
-version = "0.2.10"
+version = "0.2.11"
 dependencies = [
  "sys-locale",
 ]
 
 [[package]]
 name = "draftwork-plot"
-version = "0.2.10"
+version = "0.2.11"
 dependencies = [
  "draftwork-core",
  "draftwork-dxf",
