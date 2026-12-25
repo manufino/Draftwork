@@ -1657,3 +1657,6 @@ str	Both text and arrows	文字和箭头
 str	Always keep text between ext lines	文字始终在尺寸界线之间
 str	Suppress arrows if they don't fit inside extension lines	若箭头不能放在尺寸界线内则消除
 str	Draw dim line between ext lines	在尺寸界线之间绘制尺寸线
+str	Text alignment	文字对齐
+str	Aligned with dimension line	与尺寸线对齐
+str	ISO standard	ISO 标准

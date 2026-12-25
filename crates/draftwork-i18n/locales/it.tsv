@@ -1888,3 +1888,6 @@ str	Both text and arrows	Testo e frecce
 str	Always keep text between ext lines	Testo sempre tra le linee di estensione
 str	Suppress arrows if they don't fit inside extension lines	Elimina le frecce se non stanno tra le linee di estensione
 str	Draw dim line between ext lines	Linea di quota tra le linee di estensione
+str	Text alignment	Allineamento testo
+str	Aligned with dimension line	Allineato alla linea di quota
+str	ISO standard	Standard ISO

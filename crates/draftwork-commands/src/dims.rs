@@ -143,9 +143,9 @@ impl DimRadiusCmd {
     fn geom(&self, p: Point2) -> Option<DimGeom> {
         let (center, radius) = self.circle?;
         Some(if self.diameter {
-            DimGeom::Diameter { center, radius, text_point: p }
+            DimGeom::Diameter { center, radius, text_point: p, chord: None }
         } else {
-            DimGeom::Radius { center, radius, text_point: p }
+            DimGeom::Radius { center, radius, text_point: p, chord: None }
         })
     }
 }

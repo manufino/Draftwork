@@ -1657,3 +1657,6 @@ str	Both text and arrows	Texto e setas
 str	Always keep text between ext lines	Texto sempre entre as linhas de extensão
 str	Suppress arrows if they don't fit inside extension lines	Suprimir setas se não couberem entre as linhas de extensão
 str	Draw dim line between ext lines	Desenhar linha de cota entre as linhas de extensão
+str	Text alignment	Alinhamento do texto
+str	Aligned with dimension line	Alinhado com a linha de cota
+str	ISO standard	Norma ISO

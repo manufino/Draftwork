@@ -1657,3 +1657,6 @@ str	Both text and arrows	Text und Pfeile
 str	Always keep text between ext lines	Text immer zwischen Hilfslinien
 str	Suppress arrows if they don't fit inside extension lines	Pfeile unterdrücken, wenn sie nicht zwischen die Hilfslinien passen
 str	Draw dim line between ext lines	Maßlinie zwischen Hilfslinien zeichnen
+str	Text alignment	Textausrichtung
+str	Aligned with dimension line	An Maßlinie ausgerichtet
+str	ISO standard	ISO-Standard

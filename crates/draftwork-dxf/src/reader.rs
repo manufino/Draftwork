@@ -727,6 +727,8 @@ fn read_tables(pairs: &[Pair], doc: &mut Document, records: &mut HashMap<String,
                 d.text_above = rec.i(77).unwrap_or(0) != 0;
                 d.text_just = rec.i(280).unwrap_or(0).clamp(0, 4) as u8;
                 d.fit = rec.i(289).unwrap_or(3).clamp(0, 3) as u8;
+                d.inside_horizontal = rec.i(73).unwrap_or(0) != 0;
+                d.outside_horizontal = rec.i(74).unwrap_or(0) != 0;
                 d.text_inside = rec.i(174).unwrap_or(0) != 0;
                 d.suppress_outside_arrows = rec.i(175).unwrap_or(0) != 0;
                 d.force_line = rec.i(172).unwrap_or(0) != 0;

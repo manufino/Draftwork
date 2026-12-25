@@ -1074,6 +1074,8 @@ fn write_tables(w: &mut W, doc: &Document, block_records: &[(String, u64)], layo
             w.pair(77, if d.text_above { 1 } else { 0 });
             w.pair(280, d.text_just);
             w.pair(289, d.fit);
+            w.pair(73, u8::from(d.inside_horizontal));
+            w.pair(74, u8::from(d.outside_horizontal));
             w.pair(174, u8::from(d.text_inside));
             w.pair(175, u8::from(d.suppress_outside_arrows));
             w.pair(172, u8::from(d.force_line));

@@ -877,8 +877,8 @@ mod tests {
     fn follows_circles() {
         let mut d = Document::new();
         let c = d.add(Entity::new(Circle { center: p(0.0, 0.0), radius: 10.0 }));
-        let r = d.create_dimension(DimGeom::Radius { center: p(0.0, 0.0), radius: 10.0, text_point: p(30.0, 0.0) });
-        let m = d.create_dimension(DimGeom::Diameter { center: p(0.0, 0.0), radius: 10.0, text_point: p(0.0, 30.0) });
+        let r = d.create_dimension(DimGeom::Radius { center: p(0.0, 0.0), radius: 10.0, text_point: p(30.0, 0.0), chord: None });
+        let m = d.create_dimension(DimGeom::Diameter { center: p(0.0, 0.0), radius: 10.0, text_point: p(0.0, 30.0), chord: None });
         edit(&mut d, |d| {
             d.modify(c, |e| e.kind = EntityKind::Circle(Circle { center: p(100.0, 0.0), radius: 25.0 }));
         });

@@ -338,6 +338,10 @@ pub struct DimStyle {
     /// DIMJUST: the text along the dimension line: 0 centered, 1 and 2 next to the first
     /// and second extension line, 3 and 4 over them.
     pub text_just: u8,
+    /// The text horizontal, not along the dimension line, between the extension lines
+    /// or inside the circle (DIMTIH) and outside them (DIMTOH).
+    pub inside_horizontal: bool,
+    pub outside_horizontal: bool,
     /// What goes outside the extension lines first when text and arrows do not fit
     /// between them (DIMATFIT): 0 both, 1 the arrows, 2 the text, 3 the best fit.
     pub fit: u8,
@@ -429,6 +433,8 @@ impl DimStyle {
             text_style: "Standard".into(),
             text_above: true,
             text_just: 0,
+            inside_horizontal: false,
+            outside_horizontal: false,
             fit: 3,
             text_inside: false,
             suppress_outside_arrows: false,
@@ -574,6 +580,8 @@ impl DimStyle {
             77 => self.text_above = n != 0,
             280 => self.text_just = n.clamp(0, 4) as u8,
             289 => self.fit = n.clamp(0, 3) as u8,
+            73 => self.inside_horizontal = n != 0,
+            74 => self.outside_horizontal = n != 0,
             174 => self.text_inside = n != 0,
             175 => self.suppress_outside_arrows = n != 0,
             172 => self.force_line = n != 0,
@@ -628,8 +636,11 @@ impl Named for DimStyle {
 pub enum DimGeom {
     /// Linear (rotated) dimension between `p1` and `p2`; `angle` is the dimension line direction.
     Linear { p1: Point2, p2: Point2, line_point: Point2, angle: f64, aligned: bool },
-    Radius { center: Point2, radius: f64, text_point: Point2 },
-    Diameter { center: Point2, radius: f64, text_point: Point2 },
+    /// `chord`: the point on the circle the arrow is at, `text_point` then where the
+    /// text is (as read); without it the arrow is towards `text_point`, the point
+    /// picked.
+    Radius { center: Point2, radius: f64, text_point: Point2, chord: Option<Point2> },
+    Diameter { center: Point2, radius: f64, text_point: Point2, chord: Option<Point2> },
     /// Angle measured counter-clockwise from `a1` to `a2` around `vertex`.
     Angular { vertex: Point2, a1: f64, a2: f64, arc_point: Point2 },
     /// Distance of `feature` from `origin` along X or Y; the leader ends at `end`.
@@ -736,16 +747,18 @@ struct Fit {
     text_in: bool,
 }
 
-fn fit_linear(st: &DimStyle, m: f64, width: f64, g: f64, a: f64, along: bool) -> Fit {
+/// `room`: what the text takes of the line with its gaps; `centered`: the text on the
+/// line, not above it.
+fn fit_linear(st: &DimStyle, m: f64, room: f64, centered: bool, g: f64, a: f64, along: bool) -> Fit {
     let eps = 1e-9 * (1.0 + m);
     let arrows = m > 2.0 * (a + g) + eps;
-    let text = m + eps >= width + 2.0 * g;
+    let text = m + eps >= room;
     let both = if along {
         arrows
-    } else if st.text_above {
+    } else if !centered {
         arrows && text
     } else {
-        m + eps >= 2.0 * (a + g) + width + 2.0 * g
+        m + eps >= 2.0 * (a + g) + room
     };
     let fit = |arrows_in, text_in| Fit { arrows_in, text_in };
     if both {
@@ -763,14 +776,6 @@ fn fit_linear(st: &DimStyle, m: f64, width: f64, g: f64, a: f64, along: bool) ->
     }
 }
 
-/// The text of a radius or diameter for the builder, which takes the side of the
-/// arrow from it: in a small circle AutoCAD keeps the text beyond the center, away
-/// from the arrow on `chord`; it is drawn there again from a point on the arrow side.
-fn text_on_side(center: Point2, chord: Point2, text: Point2) -> Point2 {
-    let dir = chord - center;
-    if dir.length() > 0.0 && (text - center).dot(dir) < 0.0 { center + dir * 1e-9 } else { text }
-}
-
 struct Builder<'a> {
     st: &'a DimStyle,
     out: Vec<Entity>,
@@ -779,6 +784,8 @@ struct Builder<'a> {
     /// Center and angle of the main text, and the lines that are part of it.
     center: Option<(Point2, f64)>,
     text_lines: Vec<usize>,
+    /// The next text centered on its point also when the style puts it above.
+    middle: bool,
 }
 
 impl Builder<'_> {
@@ -880,7 +887,7 @@ impl Builder<'_> {
         let a = readable(angle);
         let dir = Vec2::from_angle(a);
         let up = dir.perp();
-        let centered = centered_ok && !self.st.text_above;
+        let centered = centered_ok && (!self.st.text_above || self.middle);
         let (base, v_align) = if centered { (at, VAlign::Middle) } else { (at + up * (self.st.text_gap * self.s()), VAlign::Bottom) };
         let push = |out: &mut Vec<Entity>, at: Point2, th: f64, s: String, h_align: HAlign, color: Color| {
             let mut t = Text::new(at, th, &s);
@@ -978,7 +985,7 @@ pub fn build_look(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, lo
 }
 
 fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, oblique: f64) -> DimBuild {
-    let mut b = Builder { st, out: vec![], measure: None, center: None, text_lines: vec![] };
+    let mut b = Builder { st, out: vec![], measure: None, center: None, text_lines: vec![], middle: false };
     let s = b.s();
     let (measurement, text, text_point) = match *geom {
         DimGeom::Linear { p1, p2, line_point, angle, .. } => {
@@ -1013,27 +1020,45 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
                     b.ext(p + u * (st.ext_offset * s).min(len), q + u * over);
                 }
             }
-            let fit = fit_linear(st, m, width, g, a, along);
             let u = if m > 1e-12 { dir / m } else { d };
+            // Horizontal text (DIMTIH, DIMTOH) on a sloped line, centered on it inside:
+            // what it takes of the line is where the line leaves its box and gaps.
+            let sloped = m > 1e-12 && st.text_just == 0 && u.y.abs() > 1e-9;
+            let inside_h = sloped && st.inside_horizontal;
+            let h = st.text_height * s;
+            let half = if inside_h {
+                let x = if u.x.abs() > 1e-12 { (width / 2.0 + g) / u.x.abs() } else { f64::INFINITY };
+                x.min((h / 2.0 + g) / u.y.abs())
+            } else {
+                width / 2.0 + g
+            };
+            let centered = !st.text_above || inside_h;
+            let fit = fit_linear(st, m, 2.0 * half, centered, g, a, along);
+            let outside = m > 1e-12 && !fit.arrows_in && !st.suppress_outside_arrows;
+            let outside_h = sloped && st.outside_horizontal && !fit.text_in;
+            // Outside, horizontal: after the line beyond the second arrow, a horizontal
+            // line an arrow long (under the whole text when it is above), as AutoCAD.
+            let stub = q2 + u * if outside { 2.0 * a } else { a };
+            let hook = Vec2::new(if u.x >= 0.0 { 1.0 } else { -1.0 }, 0.0);
             let mid = match st.text_just {
                 1 if side => q1 + dir * ((a + 2.0 * g + width / 2.0) / m),
                 2 if side => q2 - dir * ((a + 2.0 * g + width / 2.0) / m),
+                _ if outside_h => stub + hook * (if st.text_above { 0.0 } else { a } + g + width / 2.0),
                 // Outside: beyond the second extension line, after its arrow.
-                _ if !fit.text_in => q2 + u * (if fit.arrows_in || st.suppress_outside_arrows { 0.0 } else { a } + a + g + width / 2.0),
+                _ if !fit.text_in => q2 + u * (if outside { a } else { 0.0 } + a + g + width / 2.0),
                 _ => q1.midpoint(q2),
             };
             // Between the extension lines: with the arrows there or forced (DIMTOFL);
             // centered text inside interrupts it (when it fits).
-            let gap = width / 2.0 + g;
+            let gap = half;
             if fit.arrows_in || st.force_line {
-                if fit.text_in && !st.text_above && !along && m > 2.0 * gap + 1e-9 {
+                if fit.text_in && centered && !along && m > 2.0 * gap + 1e-9 {
                     b.line(q1, mid - u * gap);
                     b.line(mid + u * gap, q2);
                 } else {
                     b.line(q1, q2);
                 }
             }
-            let outside = m > 1e-12 && !fit.arrows_in && !st.suppress_outside_arrows;
             if m > 1e-12 && fit.arrows_in {
                 b.arrow(q1, -dir, false);
                 b.arrow(q2, dir, true);
@@ -1044,7 +1069,10 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
                 b.arrow(q2, -dir, true);
                 b.line(q1 - u * a, q1 - u * (2.0 * a));
             }
-            if !fit.text_in && !along {
+            if outside_h {
+                b.line(if outside { q2 + u * a } else { q2 }, stub);
+                b.line(stub, stub + hook * if st.text_above { g + width } else { a });
+            } else if !fit.text_in && !along {
                 // The line goes on to the text (under it when the text is above).
                 let from = if outside { q2 + u * a } else { q2 };
                 let to = if st.text_above { mid + u * gap } else { mid - u * gap };
@@ -1061,14 +1089,19 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
                 let at = q + w * (3.0 * g + width / 2.0);
                 b.text(at, w.angle(), &txt, true);
                 (value, txt, at)
+            } else if (fit.text_in && inside_h) || outside_h {
+                b.middle = fit.text_in;
+                b.text(mid, 0.0, &txt, true);
+                b.middle = false;
+                (value, txt, mid)
             } else {
                 b.text(mid, angle, &txt, !fit.text_in || m > 2.0 * gap);
                 (value, txt, mid)
             }
         }
-        DimGeom::Radius { center, radius, text_point } | DimGeom::Diameter { center, radius, text_point } => {
+        DimGeom::Radius { center, radius, text_point, chord } | DimGeom::Diameter { center, radius, text_point, chord } => {
             let diameter = matches!(geom, DimGeom::Diameter { .. });
-            let dir = (text_point - center).normalize();
+            let dir = (chord.unwrap_or(text_point) - center).normalize();
             let dir = if dir.length() == 0.0 { Vec2::X } else { dir };
             let on_circle = center + dir * radius;
             let value = if diameter { radius * 2.0 } else { radius };
@@ -1082,14 +1115,9 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
             let along = (text_point - center).dot(dir);
             let outside = along > radius;
             let far = center - dir * radius;
-            let t = if outside { along } else { along.min(radius - 2.0 * a - gap) };
-            let at = center + dir * t;
-            let end = if st.text_above { t + gap } else { t - gap };
+            let horizontal = dir.y.abs() > 1e-9 && if outside { st.outside_horizontal } else { st.inside_horizontal };
             if outside {
                 b.arrow(on_circle, -dir, true);
-                if end > radius + a {
-                    b.line(center + dir * (radius + a), center + dir * end);
-                }
                 if st.force_line {
                     // DIMTOFL: the line inside, for a diameter with the other arrow.
                     b.line(if diameter { far } else { center }, on_circle);
@@ -1100,11 +1128,39 @@ fn build_plain(st: &DimStyle, geom: &DimGeom, text_override: Option<&str>, obliq
                 }
             } else {
                 b.arrow(on_circle, dir, true);
-                let from = if st.text_above { t - gap } else { t + gap };
-                b.line(center + dir * from, center + dir * (radius - a));
             }
-            b.text(at, dir.angle(), &txt, true);
-            (value, txt, at)
+            if horizontal {
+                // DIMTIH, DIMTOH: the leader to the point picked, then a horizontal
+                // line an arrow long (under the whole text when the text is above,
+                // outside the circle) away from the circle outside, towards its
+                // center inside; the text after it. Read, the point is the text's.
+                let hook = Vec2::new(if (dir.x >= 0.0) == outside { 1.0 } else { -1.0 }, 0.0);
+                let above = outside && st.text_above;
+                let k = if above { gap } else { a + gap };
+                let elbow = if chord.is_some() { text_point - hook * k } else { text_point };
+                let at = elbow + hook * k;
+                let leader = center + dir * if outside { radius + a } else { radius - a };
+                b.line(leader, elbow);
+                b.line(elbow, elbow + hook * if above { g + width } else { a });
+                b.middle = !above;
+                b.text(at, 0.0, &txt, true);
+                b.middle = false;
+                (value, txt, at)
+            } else {
+                let t = if outside { along } else { along.min(radius - 2.0 * a - gap) };
+                let at = center + dir * t;
+                if outside {
+                    let end = if st.text_above { t + gap } else { t - gap };
+                    if end > radius + a {
+                        b.line(center + dir * (radius + a), center + dir * end);
+                    }
+                } else {
+                    let from = if st.text_above { t - gap } else { t + gap };
+                    b.line(center + dir * from, center + dir * (radius - a));
+                }
+                b.text(at, dir.angle(), &txt, true);
+                (value, txt, at)
+            }
         }
         DimGeom::Angular { vertex, a1, a2, arc_point } => {
             let r = vertex.distance(arc_point).max(1e-9);
@@ -1263,11 +1319,11 @@ pub fn geom_of(d: &Dimension) -> Option<DimGeom> {
         }
         DimensionType::Radius => {
             let c = d.definition_point;
-            DimGeom::Radius { center: c, radius: c.distance(d.def_point2), text_point: text_on_side(c, d.def_point2, d.text_mid_point) }
+            DimGeom::Radius { center: c, radius: c.distance(d.def_point2), text_point: d.text_mid_point, chord: Some(d.def_point2) }
         }
         DimensionType::Diameter => {
             let c = d.definition_point.midpoint(d.def_point2);
-            DimGeom::Diameter { center: c, radius: c.distance(d.def_point2), text_point: text_on_side(c, d.def_point2, d.text_mid_point) }
+            DimGeom::Diameter { center: c, radius: c.distance(d.def_point2), text_point: d.text_mid_point, chord: Some(d.def_point2) }
         }
         DimensionType::Angular3Point => {
             let v = d.def_point4;
@@ -1664,12 +1720,12 @@ impl Document {
                 let q2 = p2 + n * (line_point - p2).dot(n);
                 (if aligned { DimensionType::Aligned } else { DimensionType::Linear }, q2, p1, p2, angle)
             }
-            DimGeom::Radius { center, radius, text_point } => {
-                let on = center + (text_point - center).normalize() * radius;
+            DimGeom::Radius { center, radius, text_point, chord } => {
+                let on = center + (chord.unwrap_or(text_point) - center).normalize() * radius;
                 (DimensionType::Radius, center, on, on, 0.0)
             }
-            DimGeom::Diameter { center, radius, text_point } => {
-                let dir = (text_point - center).normalize();
+            DimGeom::Diameter { center, radius, text_point, chord } => {
+                let dir = (chord.unwrap_or(text_point) - center).normalize();
                 (DimensionType::Diameter, center - dir * radius, center + dir * radius, center + dir * radius, 0.0)
             }
             DimGeom::Angular { vertex, a1, a2, arc_point } => {
@@ -2066,14 +2122,71 @@ mod tests {
         // A radius with the text outside: one arrow from outside, towards the text; in
         // a small circle the text inside goes back so its line is an arrow long.
         let st = DimStyle::iso25("ISO-25");
-        let r = build(&st, &DimGeom::Radius { center: Point2::ZERO, radius: 3.0, text_point: Point2::new(1.0, 0.0) }, Some("R3"));
+        let r = build(&st, &DimGeom::Radius { center: Point2::ZERO, radius: 3.0, text_point: Point2::new(1.0, 0.0), chord: None }, Some("R3"));
         assert!(r.text_point.approx_eq(Point2::new(3.0 - 5.0 - 0.625 - 1.8, 0.0), 1e-9), "{:?}", r.text_point);
-        let r = build(&st, &DimGeom::Radius { center: Point2::ZERO, radius: 20.0, text_point: Point2::new(35.0, 0.0) }, None);
+        let r = build(&st, &DimGeom::Radius { center: Point2::ZERO, radius: 20.0, text_point: Point2::new(35.0, 0.0), chord: None }, None);
         let tips: Vec<f64> = r.entities.iter().filter_map(|e| match &e.kind {
             EntityKind::Solid(s) => Some((s.points[1].x + s.points[2].x) / 2.0),
             _ => None,
         }).collect();
         assert_eq!(tips, vec![22.5]);
+    }
+
+    /// DIMTIH, DIMTOH: horizontal text as AutoCAD places it ("42" 3.6 wide, text 2.5,
+    /// arrows 2.5, gap 0.625): inside a sloped line centered on it, the line broken
+    /// where it leaves the text box and gaps; outside after a horizontal line; a radius
+    /// with a leader to the point picked and a horizontal line, drawn the same again
+    /// from what it keeps.
+    #[test]
+    fn horizontal_text() {
+        let mut st = DimStyle::iso25("ISO-25");
+        st.inside_horizontal = true;
+        st.outside_horizontal = true;
+        let g = DimGeom::Linear { p1: Point2::ZERO, p2: Point2::new(30.0, 30.0), line_point: Point2::new(-5.0, 5.0), angle: std::f64::consts::FRAC_PI_4, aligned: true };
+        let b = build(&st, &g, Some("42"));
+        let texts: Vec<(Point2, f64)> = b.entities.iter().filter_map(|e| match &e.kind {
+            EntityKind::Text(t) => Some((t.align_point.unwrap_or(t.insert), t.rotation)),
+            _ => None,
+        }).collect();
+        assert_eq!(texts.len(), 1);
+        assert!(texts[0].0.approx_eq(Point2::new(10.0, 20.0), 1e-9) && texts[0].1 == 0.0, "{texts:?}");
+        // The box half 1.875 high: the line leaves it 1.875·√2 from the middle.
+        let ends: Vec<f64> = b.entities.iter().filter_map(|e| match &e.kind {
+            EntityKind::Line(l) => Some(l.start.distance(Point2::new(10.0, 20.0)).min(l.end.distance(Point2::new(10.0, 20.0)))).filter(|d| *d < 3.0),
+            _ => None,
+        }).collect();
+        assert!(ends.len() == 2 && ends.iter().all(|e| (e - 1.875 * 2f64.sqrt()).abs() < 1e-9), "{ends:?}");
+        // Too short for the text inside: out, after a line an arrow long.
+        let g = DimGeom::Linear { p1: Point2::ZERO, p2: Point2::new(3.0, 3.0), line_point: Point2::new(-2.0, 4.0), angle: std::f64::consts::FRAC_PI_4, aligned: true };
+        let b = build(&st, &g, Some("4"));
+        let q2 = Point2::new(0.0, 6.0);
+        let stub = q2 + Vec2::from_angle(std::f64::consts::FRAC_PI_4) * 5.0;
+        assert!(b.entities.iter().any(|e| matches!(&e.kind, EntityKind::Line(l) if l.start.approx_eq(stub, 1e-9) && l.end.approx_eq(stub + Vec2::new(0.625 + 1.8, 0.0), 1e-9))), "{:?}", b.entities);
+        // A radius with the text outside: leader to the point, a horizontal line; read
+        // back (the point of the text kept), the same.
+        let mut d = Document::new();
+        let mut s2 = d.current_dim_style();
+        s2.inside_horizontal = true;
+        s2.outside_horizontal = true;
+        s2.text_above = false;
+        let name = s2.name.clone();
+        d.dim_styles.insert(s2);
+        d.header.current_dim_style = name;
+        d.begin("T");
+        let id = d.create_dimension(DimGeom::Radius { center: Point2::ZERO, radius: 20.0, text_point: Point2::new(28.0, 21.0), chord: None });
+        d.commit();
+        let lines = |d: &Document| -> Vec<Line> {
+            let EntityKind::Dimension(x) = &d.entity(id).unwrap().kind else { panic!() };
+            d.block(&x.block).unwrap().entities.iter().filter_map(|e| match &e.kind {
+                EntityKind::Line(l) => Some(*l),
+                _ => None,
+            }).collect()
+        };
+        let before = lines(&d);
+        assert!(before.iter().any(|l| l.start.approx_eq(Point2::new(28.0, 21.0), 1e-9) && l.end.approx_eq(Point2::new(30.5, 21.0), 1e-9)), "{before:?}");
+        d.regenerate_dimension(id);
+        let after = lines(&d);
+        assert!(after.len() == before.len() && after.iter().zip(&before).all(|(a, b)| a.start.approx_eq(b.start, 1e-9) && a.end.approx_eq(b.end, 1e-9)), "{after:?}");
     }
 
     /// DIMARCSYM: the arc symbol before the text, above it or none; DIMJOGANG: the jog.

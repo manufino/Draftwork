@@ -1864,7 +1864,7 @@ fn dim_style_preview(ui: &mut Ui, doc: &Document, st: &draftwork_core::DimStyle)
         DimGeom::Linear { p1: p(0.0, 0.0), p2: p(40.0, 0.0), line_point: p(0.0, -9.0), angle: 0.0, aligned: false },
         DimGeom::Linear { p1: p(0.0, 0.0), p2: p(0.0, 28.0), line_point: p(-9.0, 0.0), angle: std::f64::consts::FRAC_PI_2, aligned: false },
         DimGeom::Linear { p1: p(40.0, 18.0), p2: p(28.0, 28.0), line_point: p(40.0, 30.0), angle: (p(28.0, 28.0) - p(40.0, 18.0)).angle(), aligned: true },
-        DimGeom::Diameter { center: p(13.0, 14.0), radius: 6.0 * k, text_point: p(24.0, 22.0) },
+        DimGeom::Diameter { center: p(13.0, 14.0), radius: 6.0 * k, text_point: p(24.0, 22.0), chord: None },
     ];
     for g in &dims {
         let mut built = draftwork_core::dimension::build(&st, g, None).entities;
@@ -2042,6 +2042,20 @@ fn dimstyle_manager(app: &mut DraftworkApp, ui: &mut Ui) {
                         ComboBox::from_id_salt("dim_just").selected_text(t!(names[st.text_just.min(4) as usize])).show_ui(ui, |ui| {
                             for (i, n) in names.iter().enumerate() {
                                 ui.selectable_value(&mut st.text_just, i as u8, t!(n));
+                            }
+                        });
+                        ui.end_row();
+                        // DIMTIH, DIMTOH: horizontal, aligned, or ISO (aligned inside,
+                        // horizontal outside).
+                        ui.label(t!("Text alignment"));
+                        let kinds = [((true, true), "Horizontal"), ((false, false), "Aligned with dimension line"), ((false, true), "ISO standard")];
+                        let now = (st.inside_horizontal, st.outside_horizontal);
+                        let shown = kinds.iter().find(|k| k.0 == now).map_or("Horizontal", |k| k.1);
+                        ComboBox::from_id_salt("dim_tih").selected_text(t!(shown)).show_ui(ui, |ui| {
+                            for (v, n) in kinds {
+                                if ui.selectable_label(now == v, t!(n)).clicked() {
+                                    (st.inside_horizontal, st.outside_horizontal) = v;
+                                }
                             }
                         });
                         ui.end_row();

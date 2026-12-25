@@ -195,7 +195,8 @@ fn user_arrow_blocks() {
     assert_eq!(user_arrows(&r), autocad);
 }
 
-/// The fit options of a style (DIMATFIT, DIMTIX, DIMSOXD, DIMTOFL) kept in DXF and DWG.
+/// The fit options of a style (DIMATFIT, DIMTIX, DIMSOXD, DIMTOFL) and its horizontal
+/// text (DIMTIH, DIMTOH) kept in DXF and DWG.
 #[test]
 fn fit_options_kept() {
     let mut d = Document::new();
@@ -204,15 +205,16 @@ fn fit_options_kept() {
     st.text_inside = true;
     st.suppress_outside_arrows = true;
     st.force_line = false;
+    st.outside_horizontal = true;
     d.dim_styles.insert(st);
-    let get = |r: &Document| r.dim_styles.get("ADATTA").map(|s| (s.fit, s.text_inside, s.suppress_outside_arrows, s.force_line));
+    let get = |r: &Document| r.dim_styles.get("ADATTA").map(|s| (s.fit, s.text_inside, s.suppress_outside_arrows, s.force_line, s.inside_horizontal, s.outside_horizontal));
     let (r, _) = draftwork_dxf::read_bytes(draftwork_dxf::write_string(&d).as_bytes()).unwrap();
-    assert_eq!(get(&r), Some((1, true, true, false)));
+    assert_eq!(get(&r), Some((1, true, true, false, false, true)));
     for v in [DwgVersion::R2000, DwgVersion::R2010, DwgVersion::R2018] {
         let path = std::env::temp_dir().join(format!("draftwork_fit_{v:?}.dwg"));
         draftwork_dwg::write_native(&d, &path, v).unwrap();
         let (r, _, _) = draftwork_dwg::read_file(&path).unwrap();
-        assert_eq!(get(&r), Some((1, true, true, false)), "{v:?}");
+        assert_eq!(get(&r), Some((1, true, true, false, false, true)), "{v:?}");
         let _ = std::fs::remove_file(&path);
     }
 }

@@ -38,7 +38,7 @@ fn sample() -> Document {
         (x.def_point4, x.definition_point) = (p(500.0, 0.0), Point2::new(500.0, 0.0).polar(1.2, 50.0));
         x.def_point5 = Point2::new(500.0, 0.0).polar(0.6, 60.0);
     });
-    d.create_dimension(DimGeom::Radius { center: p(700.0, 0.0), radius: 30.0, text_point: p(760.0, 40.0) });
+    d.create_dimension(DimGeom::Radius { center: p(700.0, 0.0), radius: 30.0, text_point: p(760.0, 40.0), chord: None });
     d
 }
 

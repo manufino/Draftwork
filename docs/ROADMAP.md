@@ -271,8 +271,10 @@ and automation.
    Missing: associations in layouts, crossings of objects inside blocks, objects of a
    block edited in place, and points that are not where their
    dimension is (reported when the file is opened, lost when saving); stacked
-   fractions in multiline texts; FIELD in texts (date, file name, area...); horizontal text of the styles
-   (DIMTIH, DIMTOH) and the text moved with a leader (DIMTMOVE).
+   fractions in multiline texts; FIELD in texts (date, file name, area...); the text moved with a leader
+   (DIMTMOVE).
+   Horizontal text of the styles (DIMTIH, DIMTOH: horizontal, aligned, ISO) as AutoCAD
+   places it, with the horizontal line of radii, diameters and texts outside.
    The fit options of the styles (DIMATFIT, DIMTIX, DIMSOXD, DIMTOFL): arrows and text
    outside the extension lines when they do not fit, radii and diameters with one
    arrow from outside or inside, as AutoCAD places them, in the style dialog and in

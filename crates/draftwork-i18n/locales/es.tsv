@@ -1657,3 +1657,6 @@ str	Both text and arrows	Texto y flechas
 str	Always keep text between ext lines	Texto siempre entre líneas de referencia
 str	Suppress arrows if they don't fit inside extension lines	Suprimir flechas si no caben entre las líneas de referencia
 str	Draw dim line between ext lines	Dibujar línea de cota entre líneas de referencia
+str	Text alignment	Alineación del texto
+str	Aligned with dimension line	Alineado con línea de cota
+str	ISO standard	Norma ISO

@@ -24,8 +24,8 @@ fn sample() -> Document {
     d.create_dimension(linear(p(100.0, 100.0), p(100.0, 150.0), p(120.0, 120.0), up, true));
     d.create_dimension(linear(p(50.0, 0.0), p(0.0, 100.0), p(-30.0, 50.0), up, false));
     d.create_dimension(linear(p(300.0, 0.0), p(300.0, 40.0), p(360.0, 20.0), up, false));
-    d.create_dimension(DimGeom::Radius { center: p(300.0, 0.0), radius: 40.0, text_point: p(360.0, 40.0) });
-    d.create_dimension(DimGeom::Diameter { center: p(300.0, 0.0), radius: 40.0, text_point: p(260.0, 60.0) });
+    d.create_dimension(DimGeom::Radius { center: p(300.0, 0.0), radius: 40.0, text_point: p(360.0, 40.0), chord: None });
+    d.create_dimension(DimGeom::Diameter { center: p(300.0, 0.0), radius: 40.0, text_point: p(260.0, 60.0), chord: None });
     d.create_dimension(DimGeom::Ordinate { origin: Point2::ZERO, feature: p(0.0, 150.0), end: p(-40.0, 150.0), x: false });
     d.create_dimension(linear(p(300.0, 200.0), p(350.0, 200.0), p(350.0, 120.0), 0.0, false));
     d.create_dimension(DimGeom::Angular { vertex: p(350.0, 200.0), a1: 0.0, a2: std::f64::consts::PI, arc_point: p(350.0, 280.0) });

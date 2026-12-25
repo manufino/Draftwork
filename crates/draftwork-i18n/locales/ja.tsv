@@ -1657,3 +1657,6 @@ str	Both text and arrows	文字と矢印
 str	Always keep text between ext lines	文字を常に寸法補助線の間に配置
 str	Suppress arrows if they don't fit inside extension lines	寸法補助線の間に収まらない矢印を非表示
 str	Draw dim line between ext lines	寸法補助線の間に寸法線を記入
+str	Text alignment	文字の位置合わせ
+str	Aligned with dimension line	寸法線に位置合わせ
+str	ISO standard	ISO 規格
