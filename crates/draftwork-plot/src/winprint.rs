@@ -235,7 +235,7 @@ unsafe fn draw(hdc: HDC, map: &Mapping, op: &Op) {
                 SelectObject(hdc, old_b);
                 DeleteObject(brush);
             }
-            Op::Text { origin, angle, size, wf, text, color, font } => {
+            Op::Text { origin, angle, size, wf, text, color, font, .. } => {
                 let h = map.len(*size).round() as i32;
                 if h < 1 {
                     return;

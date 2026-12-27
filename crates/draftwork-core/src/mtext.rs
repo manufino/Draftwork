@@ -84,10 +84,16 @@ pub fn font_file(family: &str, bold: bool, italic: bool) -> String {
 
 /// The lines of a multiline text with their pieces; `height` is the text height.
 pub fn parse(value: &str, height: f64) -> Vec<Line> {
+    parse_from(value, Format::new(height))
+}
+
+/// The lines of a multiline text starting from the format `base` (the height,
+/// width and obliquing of its style).
+pub fn parse_from(value: &str, base: Format) -> Vec<Line> {
     let chars: Vec<char> = value.chars().collect();
-    let mut lines = vec![Line { items: vec![], format: Format::new(height) }];
+    let mut lines = vec![Line { items: vec![], format: base.clone() }];
     let mut scopes: Vec<Format> = vec![];
-    let mut f = Format::new(height);
+    let mut f = base;
     let mut text = String::new();
     let flush = |lines: &mut Vec<Line>, text: &mut String, f: &Format| {
         if !text.is_empty() {
@@ -406,6 +412,15 @@ impl Metrics<'_> {
 const ARIAL_CAP: f64 = 0.716;
 
 impl Document {
+    /// Width factor and obliquing angle (radians) a multiline text takes from its
+    /// style, as AutoCAD.
+    pub fn mtext_style_look(&self, style: &str) -> (f64, f64) {
+        match self.text_styles.get(style) {
+            Some(st) => (if st.width_factor > 0.0 { st.width_factor } else { 1.0 }, st.oblique),
+            None => (1.0, 0.0),
+        }
+    }
+
     /// Layout of a multiline text whose formatting changes along it (`None` for the
     /// others, drawn line by line).
     pub fn mtext_layout(&self, m: &MText) -> Option<Layout> {
@@ -423,7 +438,9 @@ impl Document {
         };
         // Lines wrapped in the width of the text; plain texts that need no wrapping
         // are drawn line by line.
-        let parsed = parse(&m.value, m.height);
+        let (width, oblique) = self.mtext_style_look(&m.style);
+        let base = Format { width, oblique: oblique.to_degrees(), ..Format::new(m.height) };
+        let parsed = parse_from(&m.value, base);
         let count = parsed.len();
         let parsed = wrap(parsed, m.width, |item| {
             let font = match item {
@@ -675,6 +692,25 @@ mod tests {
         near(bar(&l)[0].y, 0.0, 0.05);
         near(base(&l, "A").y, -11.708, 0.05);
         near(bar(&l)[1].x, -base(&l, "A").x, 0.6);
+    }
+
+    /// A multiline text takes the width and obliquing of its style, as AutoCAD
+    /// explodes it; `\W` and `\Q` change them.
+    #[test]
+    fn style_width_and_obliquing() {
+        let mut doc = Document::new();
+        let st = doc.text_styles.get_mut("Standard").unwrap();
+        st.font = "arial.ttf".into();
+        st.width_factor = 1.5;
+        st.oblique = 20f64.to_radians();
+        let l = doc.mtext_layout(&MText::new(Point2::ZERO, 10.0, r"Abc\P{\W1;\Q0;Def}")).unwrap();
+        let t = |s: &str| l.pieces.iter().find(|p| p.text.value == s).unwrap().text.clone();
+        assert_eq!((t("Abc").width_factor, t("Abc").oblique), (1.5, 20f64.to_radians()));
+        assert_eq!((t("Def").width_factor, t("Def").oblique), (1.0, 0.0));
+        // Plain texts too, drawn line by line.
+        let mut items = vec![];
+        doc.draw_items(&crate::entity::Entity::new(MText::new(Point2::ZERO, 10.0, "Abc")), 0.01, &mut items);
+        assert!(items.iter().any(|i| matches!(i.prim, crate::render::Prim::Text { width_factor, oblique, .. } if width_factor == 1.5 && oblique == 20f64.to_radians())));
     }
 
     /// Lines wrapped in the width as AutoCAD wraps them (Arial, height 10).

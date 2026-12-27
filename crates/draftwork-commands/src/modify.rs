@@ -520,6 +520,8 @@ pub fn explode_entity(doc: &Document, e: &Entity) -> Option<Vec<Entity>> {
                 .map(|(i, l)| {
                     let mut t = Text::new(m.insert + down * (m.height + step * i as f64), m.height, l);
                     t.rotation = m.rotation;
+                    t.style = m.style.clone();
+                    (t.width_factor, t.oblique) = doc.mtext_style_look(&m.style);
                     Entity::new(t).with_props_of(e)
                 })
                 .collect()

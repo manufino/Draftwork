@@ -358,10 +358,10 @@ impl Scene {
                         }
                         s.push_run(1, start, s.tris.len());
                     }
-                    Prim::Text { anchor, angle, height, width_factor, h_frac, v_pos, fit_width, text, font } => {
+                    Prim::Text { anchor, angle, height, width_factor, h_frac, v_pos, fit_width, text, font, oblique } => {
                         quads.clear();
                         let mut atlas = crate::glyphs::atlas().lock().unwrap_or_else(|e| e.into_inner());
-                        atlas.layout(font.as_deref(), text, *anchor, *angle, *height, *width_factor, *h_frac, *v_pos, *fit_width, &mut quads);
+                        atlas.layout(font.as_deref(), text, *anchor, *angle, *height, *width_factor, *h_frac, *v_pos, *fit_width, *oblique, &mut quads);
                         let start = s.texts.len();
                         for q in &quads {
                             s.texts.push(TextInst {

@@ -273,8 +273,9 @@ and automation.
    dimension is (reported when the file is opened, lost when saving); the FIELD
    command, fields in DWG files, fields of attributes, the fields Draftwork cannot
    work out (creation date, drawing properties, formulas: they keep their value);
-   oblique texts drawn slanted, the fonts of exploded multiline texts (AutoCAD makes a text
-   style for each).
+   the fonts of exploded multiline texts (AutoCAD makes a text style for each).
+   Oblique texts drawn slanted on screen and in PDF; multiline texts take the width
+   and obliquing of their style, as AutoCAD.
    Stacked fractions of multiline texts (over a bar, diagonal, tolerance) and their
    formatting (heights, colors, fonts, widths, tracking, obliquing, underline,
    overline, strikethrough), laid out as AutoCAD lays them out, also when exploded;

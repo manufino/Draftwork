@@ -536,7 +536,7 @@ impl<'a> Raster<'a> {
                     self.fill_mesh(&v, &t, color);
                 }
             }
-            Prim::Text { anchor, angle, height, width_factor: _, h_frac, v_pos, fit_width, text, font } => {
+            Prim::Text { anchor, angle, height, h_frac, v_pos, fit_width, text, font, .. } => {
                 let family = theme::family_for(font.as_deref());
                 self.text(*anchor, *angle, *height, *h_frac, *v_pos, *fit_width, text, color, over.is_some(), family);
             }

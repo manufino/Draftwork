@@ -287,7 +287,7 @@ pub enum Op {
     /// Single line text (Helvetica metrics): `size` is the em size in mm, `angle` in
     /// radians, `wf` the horizontal scale factor.
     /// `font` is the TrueType file of the text style (used by printers; PDF uses Helvetica).
-    Text { origin: Point2, angle: f64, size: f64, wf: f64, text: String, color: Rgb, font: Option<String> },
+    Text { origin: Point2, angle: f64, size: f64, wf: f64, text: String, color: Rgb, font: Option<String>, oblique: f64 },
     /// Raster image mapped on the parallelogram of its corners (lower-left,
     /// lower-right, upper-right, upper-left), optionally clipped to a polygon.
     Image { corners: [Point2; 4], file: std::path::PathBuf, clip: Option<Vec<Point2>>, fade: u8 },
@@ -397,7 +397,7 @@ impl Collector<'_> {
                 let op = Op::Stroke { pts: self.pts(&[a, *base + *dir * reach]), closed: false, width: lw, color, dash: None };
                 self.ops.push(op);
             }
-            Prim::Text { anchor, angle, height, width_factor, h_frac, v_pos, fit_width, text, font } => {
+            Prim::Text { anchor, angle, height, width_factor, h_frac, v_pos, fit_width, text, font, oblique } => {
                 let h_mm = height * self.k;
                 if h_mm < 0.3 || text.is_empty() {
                     return;
@@ -424,7 +424,7 @@ impl Collector<'_> {
                 };
                 let origin = self.p(base - dir * (h_frac * w_world));
                 let angle = angle + self.st.text_rotation();
-                self.ops.push(Op::Text { origin, angle, size, wf, text: text.clone(), color, font: font.as_deref().map(str::to_string) });
+                self.ops.push(Op::Text { origin, angle, size, wf, text: text.clone(), color, font: font.as_deref().map(str::to_string), oblique: *oblique });
             }
         }
     }
@@ -433,7 +433,7 @@ impl Collector<'_> {
     fn stamp(&mut self) {
         let Some(text) = self.st.stamp.clone().filter(|t| !t.is_empty()) else { return };
         let m = self.st.margin_mm + 1.5;
-        self.ops.push(Op::Text { origin: Point2::new(m, m), angle: 0.0, size: 2.2 / 0.718, wf: 1.0, text, color: Rgb::BLACK, font: None });
+        self.ops.push(Op::Text { origin: Point2::new(m, m), angle: 0.0, size: 2.2 / 0.718, wf: 1.0, text, color: Rgb::BLACK, font: None, oblique: 0.0 });
     }
 }
 
@@ -576,17 +576,19 @@ fn pdf_content(sheet: &Sheet) -> (String, Vec<(std::path::PathBuf, u8)>) {
                 }
                 s.push_str("f*\n");
             }
-            Op::Text { origin, angle, size, wf, text, color: c, .. } => {
+            Op::Text { origin, angle, size, wf, text, color: c, oblique, .. } => {
                 set_color(&mut s, &mut color, *c);
                 let (cs, sn) = (angle.cos(), angle.sin());
+                // The vertical axis of the glyphs leans forward when obliqued.
+                let lean = oblique.tan();
                 let _ = writeln!(
                     s,
                     "BT /F1 {:.3} Tf {:.4} {:.4} {:.4} {:.4} {:.3} {:.3} Tm {} Tj ET",
                     size * PT_PER_MM,
                     cs * wf,
                     sn * wf,
-                    -sn,
-                    cs,
+                    -sn + cs * lean,
+                    cs + sn * lean,
                     origin.x * PT_PER_MM,
                     origin.y * PT_PER_MM,
                     pdf_string(text)

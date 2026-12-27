@@ -221,11 +221,12 @@ fn shx_prim(font: &Arc<crate::shx::ShxFont>, anchor: Point2, dir: Vec2, h: f64, 
         v_pos: TextVPos::Baseline,
         fit_width: None,
         text: text.to_string(),
+        oblique: 0.0,
     }))
 }
 
 fn text_prim(anchor: Point2, dir: Vec2, h: f64, text: String, font: Option<Arc<str>>) -> Prim {
-    Prim::Text { anchor, angle: dir.angle(), height: h, width_factor: 1.0, h_frac: 0.0, v_pos: TextVPos::Baseline, fit_width: None, text, font }
+    Prim::Text { anchor, angle: dir.angle(), height: h, width_factor: 1.0, h_frac: 0.0, v_pos: TextVPos::Baseline, fit_width: None, text, font, oblique: 0.0 }
 }
 
 #[cfg(test)]

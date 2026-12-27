@@ -48,6 +48,8 @@ pub enum Prim {
         text: String,
         /// TrueType font file of the text style (e.g. "arial.ttf"); `None` = default font.
         font: Option<Shared<str>>,
+        /// Obliquing angle (radians, from the vertical, positive leaning forward).
+        oblique: f64,
     },
     /// Text line of an SHX font: the renderers draw the strokes of its glyphs
     /// ([`ShxText::paths`], or each glyph once on the GPU with [`ShxText::chars`]).
@@ -85,6 +87,8 @@ pub struct ShxText {
     pub v_pos: TextVPos,
     pub fit_width: Option<f64>,
     pub text: String,
+    /// Obliquing angle (radians).
+    pub oblique: f64,
 }
 
 impl PartialEq for ShxText {
@@ -98,6 +102,7 @@ impl PartialEq for ShxText {
             && self.v_pos == o.v_pos
             && self.fit_width == o.fit_width
             && self.text == o.text
+            && self.oblique == o.oblique
     }
 }
 
@@ -127,7 +132,7 @@ impl ShxText {
                 TextVPos::Top => self.anchor - up * self.height,
             };
             let mut origin = base - dir * (self.h_frac * w);
-            let (ax, ay) = (dir * (s * wf * sx), up * s);
+            let (ax, ay) = (dir * (s * wf * sx), (up + dir * self.oblique.tan()) * s);
             for g in glyphs {
                 if let Some(g) = g {
                     f(g, origin, ax, ay);
@@ -465,6 +470,7 @@ impl Document {
                         fit_width: None,
                         text,
                         font: None,
+                        oblique: 0.0,
                     };
                     match &shx {
                         Some(f) => shx_prims(f, p).into_iter().for_each(|q| push(q, None)),
@@ -627,8 +633,8 @@ impl Document {
 /// Sets the TrueType font of a text primitive.
 fn with_font(p: Prim, f: Option<Shared<str>>) -> Prim {
     match p {
-        Prim::Text { anchor, angle, height, width_factor, h_frac, v_pos, fit_width, text, .. } => {
-            Prim::Text { anchor, angle, height, width_factor, h_frac, v_pos, fit_width, text, font: f }
+        Prim::Text { anchor, angle, height, width_factor, h_frac, v_pos, fit_width, text, oblique, .. } => {
+            Prim::Text { anchor, angle, height, width_factor, h_frac, v_pos, fit_width, text, font: f, oblique }
         }
         p => p,
     }
@@ -636,8 +642,8 @@ fn with_font(p: Prim, f: Option<Shared<str>>) -> Prim {
 
 /// A text primitive drawn with an SHX font.
 fn shx_prims(font: &Shared<crate::shx::ShxFont>, p: Prim) -> Vec<Prim> {
-    let Prim::Text { anchor, angle, height, width_factor, h_frac, v_pos, fit_width, text, .. } = p else { return vec![p] };
-    vec![Prim::Shx(Shared::new(ShxText { font: font.clone(), anchor, angle, height, width_factor, h_frac, v_pos, fit_width, text }))]
+    let Prim::Text { anchor, angle, height, width_factor, h_frac, v_pos, fit_width, text, oblique, .. } = p else { return vec![p] };
+    vec![Prim::Shx(Shared::new(ShxText { font: font.clone(), anchor, angle, height, width_factor, h_frac, v_pos, fit_width, text, oblique }))]
 }
 
 fn text_prim(t: &Text) -> Prim {
@@ -654,6 +660,7 @@ fn text_prim(t: &Text) -> Prim {
             fit_width: Some(t.insert.distance(p2)),
             text: crate::text::decode_percent_codes(&t.value),
             font: None,
+            oblique: t.oblique,
         };
     }
     let h_frac = match t.h_align {
@@ -681,6 +688,7 @@ fn text_prim(t: &Text) -> Prim {
         fit_width: None,
         text: crate::text::decode_percent_codes(&t.value),
         font: None,
+        oblique: t.oblique,
     }
 }
 
@@ -691,8 +699,16 @@ impl Document {
         let style_shx = self.shx_of(&m.style);
         let style_ttf = self.ttf_of(&m.style);
         let Some(l) = self.mtext_layout(m) else {
+            // Width and obliquing of the style, as AutoCAD.
+            let (wf, ob) = self.mtext_style_look(&m.style);
             return mtext_prims(m)
                 .into_iter()
+                .map(|p| match p {
+                    Prim::Text { width_factor: _, oblique: _, anchor, angle, height, h_frac, v_pos, fit_width, text, font } => {
+                        Prim::Text { anchor, angle, height, width_factor: wf, h_frac, v_pos, fit_width, text, font, oblique: ob }
+                    }
+                    p => p,
+                })
                 .flat_map(|p| match &style_shx {
                     Some(f) => shx_prims(f, p),
                     None => vec![with_font(p, style_ttf.clone())],
@@ -713,6 +729,7 @@ impl Document {
                 fit_width: None,
                 text: crate::text::decode_percent_codes(&t.value),
                 font: None,
+                oblique: t.oblique,
             };
             let prims = match (&piece.font, &style_shx) {
                 (crate::mtext::Font::Shx(f), _) | (crate::mtext::Font::Style, Some(f)) => shx_prims(f, p),
@@ -760,6 +777,7 @@ fn mtext_prims(m: &MText) -> Vec<Prim> {
                 fit_width: None,
                 text,
                 font: None,
+                oblique: 0.0,
             }
         })
         .collect()

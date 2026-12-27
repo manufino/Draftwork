@@ -557,7 +557,7 @@ mod tests {
         let f = Arc::new(ShxFont::parse(&tiny_font()).unwrap());
         let (strokes, w) = layout(&f, "AA", 2.0, 1.0);
         // Centered on (10, 5).
-        let t = ShxText { font: f.clone(), anchor: Point2::new(10.0, 5.0), angle: 0.0, height: 2.0, width_factor: 1.0, h_frac: 0.5, v_pos: TextVPos::Baseline, fit_width: None, text: "AA".into() };
+        let t = ShxText { font: f.clone(), anchor: Point2::new(10.0, 5.0), angle: 0.0, height: 2.0, width_factor: 1.0, h_frac: 0.5, v_pos: TextVPos::Baseline, fit_width: None, text: "AA".into(), oblique: 0.0 };
         let paths = t.paths();
         assert_eq!(paths.len(), strokes.len());
         for (p, s) in paths.iter().zip(&strokes) {
@@ -573,6 +573,11 @@ mod tests {
         // A missing character ('B', no '?' either) only advances.
         let t = ShxText { fit_width: None, text: "AB".into(), ..t };
         assert_eq!(t.paths().len(), 1);
+        // Obliqued 45°: each point moves forward by its height.
+        let o = ShxText { oblique: 45f64.to_radians(), text: "AA".into(), ..t.clone() };
+        for (p, q) in o.paths().iter().flatten().zip(ShxText { text: "AA".into(), ..t.clone() }.paths().iter().flatten()) {
+            assert!(p.approx_eq(Point2::new(q.x + q.y, q.y), 1e-9), "{p:?} {q:?}");
+        }
     }
 
     #[test]

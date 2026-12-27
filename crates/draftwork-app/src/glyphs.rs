@@ -269,6 +269,7 @@ impl Atlas {
         h_frac: f64,
         v_pos: TextVPos,
         fit_width: Option<f64>,
+        oblique: f64,
         out: &mut Vec<Quad>,
     ) {
         let chain = self.chain(font);
@@ -306,15 +307,17 @@ impl Atlas {
             TextVPos::Top => anchor - up * height,
         };
         let origin = baseline - dir * (h_frac * width);
+        // Obliqued: each point leans forward by its height over the base line.
+        let lean = oblique.tan();
         for &(g, x) in &glyphs {
             if g.blank {
                 continue;
             }
             let [x0, y0, x1, y1] = g.plane.map(|v| v as f64);
             out.push(Quad {
-                p0: origin + dir * ((x + x0) * em * wf) + up * (y0 * em),
+                p0: origin + dir * ((x + x0) * em * wf + y0 * em * lean) + up * (y0 * em),
                 ex: dir * ((x1 - x0) * em * wf),
-                ey: up * ((y1 - y0) * em),
+                ey: (up + dir * lean) * ((y1 - y0) * em),
                 uv: g.uv,
             });
         }
@@ -394,7 +397,7 @@ mod tests {
 
     fn quads(text: &str, angle: f64, wf: f64, h_frac: f64, fit: Option<f64>) -> Vec<Quad> {
         let mut out = vec![];
-        atlas().lock().unwrap().layout(None, text, Point2::new(10.0, 20.0), angle, 2.5, wf, h_frac, TextVPos::Baseline, fit, &mut out);
+        atlas().lock().unwrap().layout(None, text, Point2::new(10.0, 20.0), angle, 2.5, wf, h_frac, TextVPos::Baseline, fit, 0.0, &mut out);
         out
     }
 
