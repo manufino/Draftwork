@@ -666,3 +666,155 @@ pub fn dictionary_new(handle: u64, owner: u64, items: &[(&str, u64)]) -> Vec<u8>
     }
     finish(o)
 }
+
+/// A value of a field (AcValue) as the DXF writes it: its pairs up to `304`.
+#[derive(Default)]
+struct AcValue {
+    flags: Option<i64>,
+    kind: i64,
+    long: i64,
+    double: f64,
+    text: String,
+    unit: i64,
+    format: String,
+    shown: String,
+}
+
+impl AcValue {
+    fn read(pairs: &mut std::iter::Peekable<std::slice::Iter<'_, (i32, String)>>) -> AcValue {
+        let mut v = AcValue::default();
+        for (c, s) in pairs.by_ref() {
+            let s = s.trim_end_matches(['\r', '\n']);
+            match *c {
+                93 => v.flags = s.trim().parse().ok(),
+                90 => v.kind = s.trim().parse().unwrap_or(0),
+                91 => v.long = s.trim().parse().unwrap_or(0),
+                140 => v.double = s.trim().parse().unwrap_or(0.0),
+                1 => v.text = s.to_string(),
+                94 => v.unit = s.trim().parse().unwrap_or(0),
+                300 => v.format = s.to_string(),
+                302 => v.shown = s.to_string(),
+                304 => break,
+                _ => {}
+            }
+        }
+        v
+    }
+
+    /// As AutoCAD writes it; `child`: a value of the data of a field (`6` key).
+    fn write(&self, o: &mut super::enc::Obj, child: bool) {
+        let new = r2007();
+        // AutoCAD: 3 a value without data, 2 the data of a field, 4 its value.
+        let flags = self.flags.unwrap_or(if self.kind == 0 { 3 } else if child { 2 } else { 4 });
+        if new {
+            o.d.bl(flags as i32);
+        }
+        o.d.bl(self.kind as i32);
+        if !(new && flags & 1 != 0) {
+            match self.kind {
+                2 => o.d.bd(self.double),
+                // Since 2007 the text is in the data: UTF-16 with its zero and size.
+                4 if new => {
+                    let units: Vec<u16> = super::bitw::unescape_unicode(&self.text).encode_utf16().chain([0]).collect();
+                    o.d.bl((units.len() * 2) as i32);
+                    for u in units {
+                        o.d.rc(u as u8);
+                        o.d.rc((u >> 8) as u8);
+                    }
+                }
+                4 => o.d.t(&self.text),
+                _ => o.d.bl(self.long as i32),
+            }
+        }
+        if new {
+            o.d.bl(self.unit as i32);
+            o.d.t(&self.format);
+            o.d.t(&self.shown);
+        }
+    }
+}
+
+/// A field of a text (FIELD): its evaluator and code, the fields inside it, the
+/// objects it names, its state, its value and the data of its evaluator, in the order
+/// of the DWG (the DXF keeps the data before the value).
+pub fn field(r: &Rec, typ: u16) -> Vec<u8> {
+    let mut o = start(typ, r.handle());
+    object_common(&mut o, r.owner(), &reactors(r));
+    let body = r.after("AcDbField");
+    let mut it = body.pairs.iter().peekable();
+    let (mut evaluator, mut code) = (String::new(), String::new());
+    let (mut children, mut objects) = (vec![], vec![]);
+    let mut format = String::new();
+    let mut state = [0i64; 5];
+    let mut error = String::new();
+    let mut data: Vec<(String, AcValue)> = vec![];
+    let mut value = AcValue::default();
+    let (mut shown, mut length) = (String::new(), 0i64);
+    let num = |s: &str| s.trim().parse::<i64>().unwrap_or(0);
+    let hex = |s: &str| u64::from_str_radix(s.trim(), 16).unwrap_or(0);
+    let mut after_state = false;
+    while let Some((c, v)) = it.next() {
+        let v = v.trim_end_matches(['\r', '\n']);
+        match *c {
+            1 if evaluator.is_empty() && !after_state => evaluator = v.to_string(),
+            2 | 3 if !after_state => code.push_str(v),
+            360 => children.push(hex(v)),
+            331 => objects.push(hex(v)),
+            4 => format = v.to_string(),
+            91 => state[0] = num(v),
+            92 => state[1] = num(v),
+            94 if !after_state => state[2] = num(v),
+            95 => state[3] = num(v),
+            96 => state[4] = num(v),
+            300 if !after_state => {
+                error = v.to_string();
+                after_state = true;
+            }
+            6 => data.push((v.to_string(), AcValue::read(&mut it))),
+            7 => value = AcValue::read(&mut it),
+            301 => shown = v.to_string(),
+            98 => length = num(v),
+            _ => {}
+        }
+    }
+    o.d.t(&evaluator);
+    o.d.t(&code);
+    o.d.bl(children.len() as i32);
+    o.d.bl(objects.len() as i32);
+    if !r2007() {
+        o.d.t(&format);
+    }
+    for s in state {
+        o.d.bl(s as i32);
+    }
+    o.d.t(&error);
+    value.write(&mut o, false);
+    o.d.t(&shown);
+    o.d.bl(length as i32);
+    o.d.bl(data.len() as i32);
+    for (key, v) in &data {
+        o.d.t(key);
+        v.write(&mut o, true);
+    }
+    for c in children {
+        o.h.h(3, c);
+    }
+    for h in objects {
+        o.h.h(4, h);
+    }
+    finish(o)
+}
+
+/// The fields of the drawing (FIELDLIST).
+pub fn fieldlist(r: &Rec, typ: u16) -> Vec<u8> {
+    let mut o = start(typ, r.handle());
+    object_common(&mut o, r.owner(), &reactors(r));
+    let body = r.after("AcDbIdSet");
+    let fields: Vec<u64> = body.all(330).map(|v| u64::from_str_radix(v.trim(), 16).unwrap_or(0)).collect();
+    o.d.bl(fields.len() as i32);
+    o.d.b(false);
+    for h in fields {
+        o.h.h(4, h);
+    }
+    finish(o)
+}

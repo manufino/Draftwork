@@ -471,6 +471,8 @@ fn build(
             ("MLEADERSTYLE", Some(c)) => tables::mleader_style(r, c),
             ("DIMASSOC", Some(c)) => tables::dimassoc(r, c),
             ("BREAKDATA", Some(c)) => tables::breakdata(r, c),
+            ("FIELD", Some(c)) => tables::field(r, c),
+            ("FIELDLIST", Some(c)) => tables::fieldlist(r, c),
             ("MLINESTYLE", _) => tables::mlinestyle(r, &ctx),
             ("IMAGEDEF_REACTOR", Some(c)) => tables::imagedef_reactor(r, c),
             (kind, _) => {

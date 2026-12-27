@@ -196,14 +196,29 @@ pub fn to_dxf(version: &str, header: &[super::header::HeaderVar], objs: &[Obj], 
     out.pair(2, "OBJECTS");
     // The dictionaries of the groups and of the multileader styles hold their names.
     let group_owners: HashSet<u64> = objs.iter().filter(|o| o.kind == "GROUP" || o.kind == "MLEADERSTYLE").map(|o| o.owner).collect();
+    // The fields of the texts: the ACAD_FIELD dictionaries in their extension
+    // dictionaries (with the text that owns them), the TEXT dictionaries, the fields.
+    let entry = |o: &Obj, key: &str| -> Option<u64> {
+        let i = o.codes.iter().position(|(c, v)| *c == 3 && matches!(v, V::S(s) if s == key))?;
+        match o.codes.get(i + 1) {
+            Some((350 | 360, V::H(h))) => Some(*h),
+            _ => None,
+        }
+    };
+    let dictionaries = || objs.iter().filter(|o| o.kind == "DICTIONARY");
+    let text_owners: HashSet<u64> = dictionaries().filter(|o| entry(o, "ACAD_FIELD").is_some()).map(|o| o.handle).collect();
+    let field_dicts: HashSet<u64> = dictionaries().filter_map(|o| entry(o, "ACAD_FIELD")).chain(text_owners.iter().copied()).collect();
     let written = |o: &Obj| match o.kind.as_str() {
-        "LAYOUT" | "IMAGEDEF" | "MLINESTYLE" | "GROUP" | "DIMASSOC" | "BREAKDATA" | "MLEADERSTYLE" => true,
-        "DICTIONARY" => group_owners.contains(&o.handle),
+        "LAYOUT" | "IMAGEDEF" | "MLINESTYLE" | "GROUP" | "DIMASSOC" | "BREAKDATA" | "MLEADERSTYLE" | "FIELD" => true,
+        "DICTIONARY" => group_owners.contains(&o.handle) || field_dicts.contains(&o.handle),
         _ => false,
     };
     for o in objs.iter().filter(|o| written(o)) {
         out.pair(0, &o.kind);
         write_codes(&mut out, o, &name);
+        if text_owners.contains(&o.handle) {
+            out.pair(330, &format!("{:X}", o.owner));
+        }
     }
     out.pair(0, "ENDSEC");
     out.pair(0, "EOF");

@@ -604,13 +604,15 @@ impl<'a> Decoder<'a> {
                 Some("DIMASSOC") => "DIMASSOC",
                 Some("BREAKDATA") => "BREAKDATA",
                 Some("MLEADERSTYLE") => "MLEADERSTYLE",
+                Some("FIELD") => "FIELD",
+                Some("FIELDLIST") => "FIELDLIST",
                 _ => return Ok(None),
             },
             _ => return Ok(None),
         };
         let is_entity = !matches!(
             kind,
-            "BLOCK_CONTROL" | "BLOCK_HEADER" | "LAYER" | "STYLE" | "LTYPE" | "DIMSTYLE" | "LAYOUT" | "APPID" | "IMAGEDEF" | "MLINESTYLE" | "GROUP" | "DICTIONARY" | "DIMASSOC" | "MLEADERSTYLE" | "BREAKDATA"
+            "BLOCK_CONTROL" | "BLOCK_HEADER" | "LAYER" | "STYLE" | "LTYPE" | "DIMSTYLE" | "LAYOUT" | "APPID" | "IMAGEDEF" | "MLINESTYLE" | "GROUP" | "DICTIONARY" | "DIMASSOC" | "MLEADERSTYLE" | "BREAKDATA" | "FIELD" | "FIELDLIST"
         );
         let mut obj = Obj {
             handle,
@@ -1521,6 +1523,84 @@ impl<'a> Decoder<'a> {
 
     /// A point reference of a DIMASSOC, with the one nested in it; false when the rest of
     /// the object cannot be read.
+    /// A value of a field (AcValue): its type and data, and since AutoCAD 2007 its
+    /// flags, unit type, format and text.
+    fn acvalue(&self, o: &mut O, obj: &mut Obj) -> R<()> {
+        let new = self.ver >= Ver::R2007;
+        let flags = if new { o.d.bl()? } else { 0 };
+        if new {
+            obj.i(93, flags as i64);
+        }
+        let typ = o.d.bl()?;
+        obj.i(90, typ as i64);
+        if !(new && flags & 1 != 0) {
+            match typ {
+                0 | 1 => {
+                    let v = o.d.bl()?;
+                    obj.i(91, v as i64);
+                }
+                2 => {
+                    let v = o.d.bd()?;
+                    obj.f(140, v);
+                }
+                // Since 2007 the text is in the data, as UTF-16 bytes with their size.
+                4 if new => {
+                    let n = o.d.bl()?.clamp(0, 1 << 20) as usize;
+                    let mut units = Vec::with_capacity(n / 2);
+                    for _ in 0..n / 2 {
+                        let lo = o.d.rc()? as u16;
+                        units.push(lo | (o.d.rc()? as u16) << 8);
+                    }
+                    if n % 2 == 1 {
+                        o.d.rc()?;
+                    }
+                    let v = String::from_utf16_lossy(&units).trim_end_matches('\0').to_string();
+                    obj.s(1, v);
+                }
+                4 => {
+                    let v = o.tv()?;
+                    obj.s(1, v);
+                }
+                8 => {
+                    let n = o.d.bl()?;
+                    obj.i(92, n as i64);
+                    let mut hex = String::new();
+                    for _ in 0..n.clamp(0, 4096) {
+                        hex.push_str(&format!("{:02X}", o.d.rc()?));
+                    }
+                    obj.s(310, hex);
+                }
+                16 | 32 => {
+                    let n = o.d.bl()?;
+                    obj.i(92, n as i64);
+                    let x = o.d.rd()?;
+                    let y = o.d.rd()?;
+                    obj.f(11, x);
+                    obj.f(21, y);
+                    if typ == 32 {
+                        let z = o.d.rd()?;
+                        obj.f(31, z);
+                    }
+                }
+                64 => {
+                    let h = o.href()?;
+                    obj.push(330, V::H(h));
+                }
+                _ => {}
+            }
+        }
+        if new {
+            let unit = o.d.bl()?;
+            obj.i(94, unit as i64);
+            let f = o.tv()?;
+            obj.s(300, f);
+            let v = o.tv()?;
+            obj.s(302, v);
+        }
+        obj.s(304, "ACVALUE_END".into());
+        Ok(())
+    }
+
     fn point_ref(&self, o: &mut O, obj: &mut Obj) -> R<bool> {
         let class = o.tv()?;
         // Other kinds of reference have data of their own: what was read stays.
@@ -2231,6 +2311,60 @@ impl<'a> Decoder<'a> {
                         obj.i(92, o.d.bl()? as i64);
                         o.d.bs()?;
                     }
+                }
+            }
+            // A field of a text: its code, the fields inside it, the objects it names
+            // and its values.
+            "FIELD" => {
+                let evaluator = o.tv()?;
+                let code = o.tv()?;
+                let children = o.d.bl()?;
+                let objects = o.d.bl()?;
+                obj.s(100, "AcDbField".into());
+                obj.s(1, evaluator);
+                obj.s(2, code);
+                obj.i(90, children as i64);
+                for _ in 0..children.clamp(0, 10000) {
+                    let h = o.href()?;
+                    obj.push(360, V::H(h));
+                }
+                obj.i(97, objects as i64);
+                for _ in 0..objects.clamp(0, 10000) {
+                    let h = o.href()?;
+                    obj.push(331, V::H(h));
+                }
+                if ver < Ver::R2007 {
+                    let f = o.tv()?;
+                    obj.s(4, f);
+                }
+                for code in [91, 92, 94, 95, 96] {
+                    let v = o.d.bl()?;
+                    obj.i(code, v as i64);
+                }
+                let msg = o.tv()?;
+                obj.s(300, msg);
+                self.acvalue(o, obj)?;
+                let s = o.tv()?;
+                obj.s(301, s);
+                let n = o.d.bl()?;
+                obj.i(98, n as i64);
+                let n = o.d.bl()?;
+                obj.i(93, n as i64);
+                for _ in 0..n.clamp(0, 10000) {
+                    let k = o.tv()?;
+                    obj.s(6, k);
+                    self.acvalue(o, obj)?;
+                }
+            }
+            // The fields of the drawing.
+            "FIELDLIST" => {
+                let n = o.d.bl()?;
+                o.d.b()?;
+                obj.s(100, "AcDbIdSet".into());
+                obj.i(90, n as i64);
+                for _ in 0..n.clamp(0, 100000) {
+                    let h = o.href()?;
+                    obj.push(330, V::H(h));
                 }
             }
             // Associative dimension: the points present (4 bits) and what they follow.
