@@ -759,6 +759,64 @@ impl Document {
         }
     }
 
+    /// After the objects of block `name` were edited (in place or in the block editor):
+    /// `places[i]` is where its object `i` went (none: erased). The dimensions tied to
+    /// objects inside it name them there and follow them; the points tied to erased
+    /// objects are no longer tied, as with AutoCAD.
+    pub fn block_edited(&mut self, name: &str, places: &[Option<usize>]) {
+        // The path of an object inside the blocks of an insert, after the editing (none:
+        // erased), and whether it goes through the block.
+        let remap = |d: &Document, id: EntityId, inner: Option<BlockPath>| -> (Option<Option<BlockPath>>, bool) {
+            let Some(path) = inner else { return (Some(None), false) };
+            let Some(mut kind) = d.entity(id).map(|e| &e.kind) else { return (Some(inner), false) };
+            let (mut out, mut through) = (vec![], false);
+            for &i in path.indices() {
+                let EntityKind::Insert(ins) = kind else { return (Some(inner), through) };
+                let Some(b) = d.block(&ins.block) else { return (Some(inner), through) };
+                let i = if b.name.eq_ignore_ascii_case(name) {
+                    through = true;
+                    match places.get(i as usize).copied().flatten() {
+                        Some(n) => n as u32,
+                        None => return (None, true),
+                    }
+                } else {
+                    i
+                };
+                out.push(i);
+                let Some(e) = b.entities.get(i as usize) else { return (None, through) };
+                kind = &e.kind;
+            }
+            (Some(BlockPath::new(&out)), through)
+        };
+        let mut changed = vec![];
+        for e in self.entities() {
+            let EntityKind::Dimension(d) = &e.kind else { continue };
+            let mut through = false;
+            let refs: Vec<DimRef> = d
+                .assoc
+                .iter()
+                .filter_map(|r| {
+                    let (inner, a) = remap(self, r.id, r.inner);
+                    let (other_inner, b) = match r.other {
+                        Some(o) => remap(self, o, r.other_inner),
+                        None => (Some(None), false),
+                    };
+                    through |= a || b;
+                    Some(DimRef { inner: inner?, other_inner: other_inner?, ..*r })
+                })
+                .collect();
+            if through {
+                changed.push((e.id, d.clone(), refs));
+            }
+        }
+        for (id, d, refs) in changed {
+            let tied = Dimension { assoc: refs, ..d.clone() };
+            let new = self.follow(&tied, false);
+            self.modify(id, |e| e.kind = EntityKind::Dimension(new));
+            self.regenerate_dimension(id);
+        }
+    }
+
     /// After a copy of `from` into `to` (in the same order): the copied dimensions follow
     /// the copied objects.
     pub fn copy_associations(&mut self, from: &[EntityId], to: &[EntityId]) {

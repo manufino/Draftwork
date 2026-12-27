@@ -21,6 +21,8 @@ pub struct RefEdit {
     pub outside: Arc<HashSet<EntityId>>,
     /// Steps of the history before it began.
     pub mark: usize,
+    /// The objects of the block, by their places in it.
+    pub origin: Arc<Vec<EntityId>>,
 }
 
 impl Document {
@@ -48,10 +50,8 @@ impl Document {
         let place = i.transform(b.base, 0, 0);
         let mark = self.history.len();
         let outside: HashSet<EntityId> = self.entities().map(|e| e.id).collect();
-        for e in &b.entities {
-            self.add_keeping(e.transformed(&place));
-        }
-        self.set_refedit(Some(RefEdit { block: b.name.clone(), insert: id, place, outside: Arc::new(outside), mark }));
+        let origin: Vec<EntityId> = b.entities.iter().map(|e| self.add_keeping(e.transformed(&place))).collect();
+        self.set_refedit(Some(RefEdit { block: b.name.clone(), insert: id, place, outside: Arc::new(outside), mark, origin: Arc::new(origin) }));
         Ok(())
     }
 
@@ -71,8 +71,8 @@ impl Document {
             Some(t) if save => ids.iter().filter_map(|id| self.entity(*id)).map(|e| e.transformed(&t)).collect(),
             _ => vec![],
         };
-        for id in ids {
-            self.erase(id);
+        for id in &ids {
+            self.erase(*id);
         }
         let stored = save && !new.is_empty();
         if stored {
@@ -80,6 +80,9 @@ impl Document {
                 let Some(old) = d.block(&r.block).cloned() else { return };
                 d.insert_block(Block { entities: new, ..old });
             });
+            // The dimensions tied to its objects follow them.
+            let places: Vec<Option<usize>> = r.origin.iter().map(|o| ids.iter().position(|i| i == o)).collect();
+            self.block_edited(&r.block, &places);
         }
         // The whole editing is one step: what happened to the contents on the way would
         // leave them loose in the drawing when undone.
@@ -195,5 +198,55 @@ mod tests {
             }
         });
         assert!(d.can_refedit(a).is_err());
+    }
+
+    /// Dimensions tied to objects of the block: they follow them, by their new places;
+    /// those of erased objects are no longer tied.
+    #[test]
+    fn dimensions_follow_the_objects() {
+        use crate::assoc::{BlockPath, DimRef, PointRef};
+        use crate::dimension::DimGeom;
+        let mut d = Document::new();
+        let mut b = Block::new("B", p(0.0, 0.0));
+        b.entities.push(Entity::new(Line::new(p(0.0, 0.0), p(10.0, 0.0))));
+        b.entities.push(Entity::new(Line::new(p(0.0, 5.0), p(20.0, 5.0))));
+        d.insert_block(b);
+        let ins = d.add(Entity::new(Insert::new("B", p(100.0, 0.0))));
+        let linear = |a: Point2, b: Point2| DimGeom::Linear { p1: a, p2: b, line_point: p(0.0, -30.0), angle: 0.0, aligned: false };
+        let tie = |slot: u8, i: u32, kind: PointRef| DimRef { slot, id: ins, other: None, kind, segment: 0, param: if kind == PointRef::End { 1.0 } else { 0.0 }, inner: BlockPath::new(&[i]), other_inner: None };
+        let first = d.create_dimension(linear(p(100.0, 0.0), p(110.0, 0.0)));
+        d.set_references(first, vec![tie(0, 0, PointRef::Start), tie(1, 0, PointRef::End)]);
+        let second = d.create_dimension(linear(p(100.0, 5.0), p(120.0, 5.0)));
+        d.set_references(second, vec![tie(0, 1, PointRef::Start), tie(1, 1, PointRef::End)]);
+        d.clear_history();
+        d.begin("REFEDIT");
+        d.begin_refedit(ins).unwrap();
+        d.commit();
+        let ids = d.refedit_objects();
+        d.begin("ERASE");
+        d.erase(ids[0]);
+        d.commit();
+        d.begin("STRETCH");
+        d.modify(ids[1], |e| {
+            if let EntityKind::Line(l) = &mut e.kind {
+                l.end = p(130.0, 5.0);
+            }
+        });
+        d.commit();
+        d.begin("REFCLOSE");
+        assert!(d.end_refedit(true));
+        d.commit();
+        let dim = |d: &Document, id| match &d.entity(id).unwrap().kind {
+            EntityKind::Dimension(x) => x.clone(),
+            _ => panic!(),
+        };
+        let (a, b) = (dim(&d, first), dim(&d, second));
+        assert!(a.assoc.is_empty() && a.def_point3.approx_eq(p(110.0, 0.0), 1e-9));
+        assert_eq!(b.assoc.iter().map(|r| r.inner).collect::<Vec<_>>(), [BlockPath::new(&[0]); 2]);
+        assert!(b.def_point2.approx_eq(p(100.0, 5.0), 1e-9) && b.def_point3.approx_eq(p(130.0, 5.0), 1e-9), "{:?}", b.def_point3);
+        // Undone with the editing.
+        d.undo();
+        assert_eq!(dim(&d, second).assoc.iter().map(|r| r.inner).collect::<Vec<_>>(), [BlockPath::new(&[1]); 2]);
+        assert!(dim(&d, second).def_point3.approx_eq(p(120.0, 5.0), 1e-9));
     }
 }

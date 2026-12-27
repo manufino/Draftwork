@@ -21,15 +21,21 @@ pub struct BlockEdit {
     /// The drawing that contains the block.
     pub outer: Document,
     pub outer_view: View,
+    /// The objects of the block as stored, by their places in it.
+    pub origin: Vec<draftwork_core::EntityId>,
 }
 
 /// Stores the edited contents in block `name` of `outer` (base point at the origin)
-/// and updates the attributes of its inserts.
-fn store(outer: &mut Document, name: &str, edited: &Document) {
+/// and updates the attributes of its inserts and the dimensions tied to its objects
+/// (`origin`: the objects of the block as it was, by their places).
+fn store(outer: &mut Document, name: &str, edited: &Document, origin: &[draftwork_core::EntityId]) {
     outer.merge_space(name, edited);
+    let now: Vec<_> = edited.entities().map(|e| e.id).collect();
+    let places: Vec<Option<usize>> = origin.iter().map(|o| now.iter().position(|i| i == o)).collect();
     let mut b = outer.block(name).cloned().unwrap_or_else(|| draftwork_core::Block::new(name, Point2::ZERO));
     b.base = Point2::ZERO;
     outer.insert_block(b);
+    outer.block_edited(name, &places);
     let updated = outer.synced_inserts(name);
     if !updated.is_empty() {
         outer.begin("ATTSYNC");
@@ -50,7 +56,7 @@ impl DraftworkApp {
     pub fn outer_with_block(&self) -> Option<Document> {
         let st = self.block_edit.as_ref()?;
         let mut d = st.outer.clone();
-        store(&mut d, &st.name, &self.doc);
+        store(&mut d, &st.name, &self.doc, &st.origin);
         d.file_path = st.outer.file_path.clone();
         d.display_name = st.outer.display_name.clone();
         d.modified = self.doc.modified;
@@ -92,7 +98,7 @@ impl DraftworkApp {
         ed.modified = self.doc.modified;
         ed.display_name = Some(tf!("Block Editor - {}", name).to_string());
         let outer = std::mem::replace(&mut self.doc, ed);
-        self.block_edit = Some(BlockEdit { name: name.to_string(), outer, outer_view: self.view });
+        self.block_edit = Some(BlockEdit { name: name.to_string(), outer, outer_view: self.view, origin: ids });
         self.engine.vars.block_editor = Some(name.to_string());
         self.selection.clear();
         self.grip = None;
@@ -104,7 +110,8 @@ impl DraftworkApp {
     /// Stores the block being edited (BSAVE).
     pub fn save_block_editor(&mut self) {
         let Some(st) = self.block_edit.as_mut() else { return };
-        store(&mut st.outer, &st.name, &self.doc);
+        store(&mut st.outer, &st.name, &self.doc, &st.origin);
+        st.origin = self.doc.entities().map(|e| e.id).collect();
         st.outer.modified = self.doc.modified;
         self.engine.print(tf!("Block \"{}\" saved.", st.name));
     }
