@@ -408,13 +408,13 @@ pub fn dimassoc(r: &Rec, typ: u16) -> Vec<u8> {
     let (mut snap, mut sub, mut segment, mut param, mut pt) = (0u8, 2i16, 0i32, 0.0f64, [0.0; 3]);
     // The object and, inside blocks, the inserts it is in before it.
     let mut ids: Vec<u64> = vec![];
-    let mut other = 0u64;
+    let mut others: Vec<u64> = vec![];
     for (c, v) in &body.pairs {
         let v = v.trim();
         match *c {
             72 => snap = v.parse().unwrap_or(0),
             331 => ids.push(u64::from_str_radix(v, 16).unwrap_or(0)),
-            332 => other = u64::from_str_radix(v, 16).unwrap_or(0),
+            332 => others.push(u64::from_str_radix(v, 16).unwrap_or(0)),
             73 => sub = v.parse().unwrap_or(2),
             91 => segment = v.parse().unwrap_or(0),
             40 => param = v.parse().unwrap_or(0.0),
@@ -435,8 +435,10 @@ pub fn dimassoc(r: &Rec, typ: u16) -> Vec<u8> {
                 o.d.bd(param);
                 o.d.bd3(pt);
                 if snap == 6 || snap == 11 {
-                    o.d.bl(1);
-                    o.h.h(4, other);
+                    o.d.bl(others.len() as i32);
+                    for id in std::mem::take(&mut others) {
+                        o.h.h(4, id);
+                    }
                     o.d.bs(2);
                     o.d.bl(0);
                     o.d.bs(0);

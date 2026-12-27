@@ -55,8 +55,8 @@ fn every_version() {
     };
     let cross = d.add(Entity::new(Line::new(p(70.0, -10.0), p(70.0, 10.0))));
     let id = d.create_dimension(DimGeom::Linear { p1: p(70.0, 0.0), p2: p(100.0, 0.0), line_point: p(0.0, -60.0), angle: 0.0, aligned: false });
-    let r = draftwork_core::DimRef { slot: 0, id: line, other: Some(cross), kind: draftwork_core::PointRef::Intersection, segment: 0, param: 0.7, inner: None };
-    let near = draftwork_core::DimRef { slot: 1, id: line, other: None, kind: draftwork_core::PointRef::Near, segment: 0, param: 1.0, inner: None };
+    let r = draftwork_core::DimRef { slot: 0, id: line, other: Some(cross), kind: draftwork_core::PointRef::Intersection, segment: 0, param: 0.7, inner: None, other_inner: None };
+    let near = draftwork_core::DimRef { slot: 1, id: line, other: None, kind: draftwork_core::PointRef::Near, segment: 0, param: 1.0, inner: None, other_inner: None };
     assert_ne!(line, pl);
     d.set_references(id, vec![r, near]);
     let dir = std::env::var_os("DRAFTWORK_OUT").map(Into::into).unwrap_or_else(std::env::temp_dir);
@@ -151,6 +151,57 @@ fn layouts() {
         draftwork_dwg::write_native(&d, &path, v).unwrap();
         let (r, _, _) = draftwork_dwg::read_file(&path).unwrap();
         check(&r, &format!("{v:?}"));
+        if std::env::var_os("DRAFTWORK_OUT").is_none() {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+/// Intersections of objects inside a block, with each other and with an object of the
+/// model: kept in DXF and DWG files, and they follow the insert.
+#[test]
+fn crossings_inside_blocks() {
+    use draftwork_core::entity::Insert;
+    use draftwork_core::{Block, BlockPath, DimRef, EntityId, PointRef};
+    let mut d = Document::new();
+    let mut b = Block::new("BX", Point2::ZERO);
+    b.entities = vec![Entity::new(Line::new(p(0.0, 0.0), p(100.0, 0.0))), Entity::new(Line::new(p(60.0, -20.0), p(60.0, 20.0)))];
+    d.insert_block(b);
+    let ins = d.add(Entity::new(Insert::new("BX", p(0.0, 300.0))));
+    let line = d.add(Entity::new(Line::new(p(30.0, 270.0), p(30.0, 330.0))));
+    let id = d.create_dimension(DimGeom::Linear { p1: p(60.0, 300.0), p2: p(30.0, 300.0), line_point: p(45.0, 260.0), angle: 0.0, aligned: false });
+    let at = |i: u32| BlockPath::new(&[i]);
+    let cross = |slot: u8, id: EntityId, inner: Option<BlockPath>, other_inner: Option<BlockPath>| DimRef { slot, id, other: Some(ins), kind: PointRef::Intersection, segment: 0, param: 0.5, inner, other_inner };
+    d.set_references(id, vec![cross(0, ins, at(0), at(1)), cross(1, line, None, at(0))]);
+    let crossings = |d: &Document| -> Vec<(u8, Option<BlockPath>, Option<BlockPath>, bool)> {
+        d.entities()
+            .filter_map(|e| match &e.kind {
+                EntityKind::Dimension(x) => Some(x.assoc.iter().map(|r| (r.slot, r.inner, r.other_inner, matches!(d.entity(r.id).map(|e| &e.kind), Some(EntityKind::Insert(_))))).collect::<Vec<_>>()),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    };
+    let want = crossings(&d);
+    assert_eq!(want, [(0, at(0), at(1), true), (1, None, at(0), false)]);
+    let check = |mut r: Document, what: &str| {
+        assert_eq!(crossings(&r), want, "{what}");
+        // The insert moves and both points follow it.
+        let ins = r.entities().find(|e| matches!(e.kind, EntityKind::Insert(_))).unwrap().id;
+        r.begin("MOVE");
+        r.transform_entities(&[ins], &Affine2::translation(p(5.0, 7.0)));
+        r.commit();
+        let dim = r.entities().find_map(|e| if let EntityKind::Dimension(x) = &e.kind { Some(x.clone()) } else { None }).unwrap();
+        assert!(dim.def_point2.approx_eq(p(65.0, 307.0), 1e-9) && dim.def_point3.approx_eq(p(30.0, 307.0), 1e-9), "{what} {:?} {:?}", dim.def_point2, dim.def_point3);
+    };
+    let (r, _) = draftwork_dxf::read_bytes(draftwork_dxf::write_string(&d).as_bytes()).unwrap();
+    check(r, "dxf");
+    let dir = std::env::var_os("DRAFTWORK_OUT").map(Into::into).unwrap_or_else(std::env::temp_dir);
+    for v in [DwgVersion::R2000, DwgVersion::R2004, DwgVersion::R2010, DwgVersion::R2018] {
+        let path = dir.join(format!("draftwork_assoc_crossings_{v:?}.dwg"));
+        draftwork_dwg::write_native(&d, &path, v).unwrap();
+        let (r, _, _) = draftwork_dwg::read_file(&path).unwrap();
+        check(r, &format!("{v:?}"));
         if std::env::var_os("DRAFTWORK_OUT").is_none() {
             let _ = std::fs::remove_file(&path);
         }

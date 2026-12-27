@@ -72,6 +72,8 @@ pub struct DimRef {
     pub param: f64,
     /// An object inside the blocks of the insert `id`, not the insert itself.
     pub inner: Option<BlockPath>,
+    /// The same for `other`.
+    pub other_inner: Option<BlockPath>,
 }
 
 /// Where an object inside the blocks of an insert is: its place among the objects of
@@ -457,7 +459,7 @@ impl Document {
                 .objects_at(p, tol)
                 .into_iter()
                 .find(|o| circle(&o.2).is_some_and(|(k, r)| near(k, c) && (r - radius).abs() <= tol))
-                .map(|(id, inner, _)| DimRef { slot: 1, id, other: None, kind: PointRef::Center, segment: 0, param: 0.0, inner })
+                .map(|(id, inner, _)| DimRef { slot: 1, id, other: None, kind: PointRef::Center, segment: 0, param: 0.0, inner, other_inner: None })
                 .into_iter()
                 .collect();
         }
@@ -482,7 +484,7 @@ impl Document {
                 for (id, inner, k) in self.objects_at(p, tolerance(p)) {
                     for (kind, segment, param, q) in candidates(&k) {
                         if near(p, q) && best.is_none_or(|b| rank(kind) < b.0) {
-                            best = Some((rank(kind), DimRef { slot, id, other: None, kind, segment, param, inner }));
+                            best = Some((rank(kind), DimRef { slot, id, other: None, kind, segment, param, inner, other_inner: None }));
                         }
                     }
                 }
@@ -512,11 +514,11 @@ impl Document {
             } else {
                 (PointRef::Near, t)
             };
-            DimRef { slot, id, other: None, kind, segment: arc.segment, param, inner }
+            DimRef { slot, id, other: None, kind, segment: arc.segment, param, inner, other_inner: None }
         };
         // The center has the angle where the arc starts counter-clockwise.
         let param = normalize_angle(arc.start.min(arc.start + arc.sweep));
-        vec![end(0, d.def_point2, a1), end(1, d.def_point3, a2), DimRef { slot: 2, id, other: None, kind: PointRef::Center, segment: arc.segment, param, inner }]
+        vec![end(0, d.def_point2, a1), end(1, d.def_point3, a2), DimRef { slot: 2, id, other: None, kind: PointRef::Center, segment: arc.segment, param, inner, other_inner: None }]
     }
 
     /// The references of the angle between two lines: the ends of the lines (or straight
@@ -526,7 +528,7 @@ impl Document {
         for (slot, p, q) in [(0, d.def_point2, d.def_point3), (2, d.def_point4, d.definition_point)] {
             let found = self.objects_at(p, tolerance(p)).into_iter().find_map(|(id, inner, k)| {
                 straights(&k).into_iter().find_map(|(segment, a, b)| {
-                    let r = |slot: u8, kind: PointRef| DimRef { slot, id, other: None, kind, segment, param: if kind == PointRef::End { 1.0 } else { 0.0 }, inner };
+                    let r = |slot: u8, kind: PointRef| DimRef { slot, id, other: None, kind, segment, param: if kind == PointRef::End { 1.0 } else { 0.0 }, inner, other_inner: None };
                     if near(p, a) && near(q, b) {
                         Some([r(slot, PointRef::Start), r(slot + 1, PointRef::End)])
                     } else if near(p, b) && near(q, a) {
@@ -547,7 +549,7 @@ impl Document {
         if !matches!(r.kind, PointRef::Intersection | PointRef::Apparent) {
             return locate(k, r);
         }
-        let o = &self.entity(r.other?)?.kind;
+        let o = &*self.referenced(r.other?, r.other_inner)?;
         // The straight lines they are on, or the curves; the meeting nearest to the point.
         if let (EntityKind::Line(a), EntityKind::Line(b)) = (k, o) {
             return draftwork_geom::intersect::line_line(a.start, a.end, b.start, b.end).map(|x| x.0);
@@ -1052,8 +1054,8 @@ mod tests {
         let a = d.add(Entity::new(Line::new(p(0.0, 0.0), p(100.0, 0.0))));
         let b = d.add(Entity::new(Line::new(p(30.0, -10.0), p(30.0, 10.0))));
         let m = d.create_dimension(linear(p(30.0, 0.0), p(100.0, 0.0), p(0.0, -20.0), false));
-        let cross = DimRef { slot: 0, id: a, other: Some(b), kind: PointRef::Intersection, segment: 0, param: 0.3, inner: None };
-        let end = DimRef { slot: 1, id: a, other: None, kind: PointRef::End, segment: 0, param: 1.0, inner: None };
+        let cross = DimRef { slot: 0, id: a, other: Some(b), kind: PointRef::Intersection, segment: 0, param: 0.3, inner: None, other_inner: None };
+        let end = DimRef { slot: 1, id: a, other: None, kind: PointRef::End, segment: 0, param: 1.0, inner: None, other_inner: None };
         // One that is not where the point is stays, one that cannot be found does not.
         let start = DimRef { kind: PointRef::Start, ..end };
         assert_eq!(d.checked_references(m, vec![cross, start]), [cross, start]);

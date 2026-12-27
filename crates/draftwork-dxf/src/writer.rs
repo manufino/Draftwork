@@ -960,7 +960,7 @@ fn write(doc: &Document, mut w: W) -> W {
         w.h(330, a.dict);
         w.pair(100, "AcDbDimAssoc");
         w.h(330, dim);
-        let refs: Vec<DimRef> = (0..4u8).filter_map(|s| refs.iter().find(|r| r.slot == s).copied()).filter(|r| !object_path(&w, doc, r).is_empty() && r.other.is_none_or(|o| w.member_handles.contains_key(&o))).collect();
+        let refs: Vec<DimRef> = (0..4u8).filter_map(|s| refs.iter().find(|r| r.slot == s).copied()).filter(|r| !object_path(&w, doc, r).is_empty() && other_path(&w, doc, r).is_none_or(|p| !p.is_empty())).collect();
         w.pair(90, refs.iter().fold(0, |f, r| f | 1 << r.slot));
         w.pair(70, 0);
         w.pair(71, 0);
@@ -976,8 +976,10 @@ fn write(doc: &Document, mut w: W) -> W {
             w.f(10, 0.0);
             w.f(20, 0.0);
             w.f(30, 0.0);
-            if let Some(o) = r.other.and_then(|o| w.member_handles.get(&o).copied()) {
-                w.h(332, o);
+            if let Some(path) = other_path(&w, doc, &r) {
+                for h in path {
+                    w.h(332, h);
+                }
                 w.pair(74, 2);
                 w.pair(92, 0);
             }
@@ -1423,6 +1425,11 @@ fn object_path(w: &W, doc: &Document, r: &DimRef) -> Vec<u64> {
         kind = &e.kind;
     }
     out
+}
+
+/// The handles of the second object of an intersection, as [`object_path`].
+fn other_path(w: &W, doc: &Document, r: &DimRef) -> Option<Vec<u64>> {
+    r.other.map(|o| object_path(w, doc, &DimRef { id: o, inner: r.other_inner, ..*r }))
 }
 
 fn write_block_def(

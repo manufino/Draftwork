@@ -270,9 +270,11 @@ and automation.
    nested inserts, following the inserts as AutoCAD does, in DXF and DWG 2000 to 2018.
    Dimensions of the layouts tied to objects of their layout, active or not, following
    them, in DXF and DWG 2000 to 2018 as AutoCAD writes them; points not where their
-   dimension is are kept as AutoCAD keeps them.
-   Missing: dimensions in paper space tied to objects of the model, crossings of
-   objects inside blocks, objects of a block edited in place; the fields
+   dimension is are kept as AutoCAD keeps them. Intersections of objects inside
+   blocks (with each other or with objects outside), following the inserts, in DXF
+   and DWG 2000 to 2018 as AutoCAD writes them.
+   Missing: dimensions in paper space tied to objects of the model, objects of a
+   block edited in place; the fields
    Draftwork cannot
    work out (creation date, drawing properties, formulas: they keep their value).
    Oblique texts drawn slanted on screen and in PDF; multiline texts take the width

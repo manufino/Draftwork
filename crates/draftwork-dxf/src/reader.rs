@@ -119,7 +119,7 @@ pub fn read_bytes_with(bytes: &[u8], vertices: HashMap<String, Vec<PolyVertex>>)
         .iter()
         .flat_map(|(_, m)| m.iter())
         .chain(assocs.iter().map(|(d, ..)| d))
-        .chain(assocs.iter().flat_map(|(_, _, r)| r.iter().flat_map(|r| r.0.first().into_iter().chain(&r.1))))
+        .chain(assocs.iter().flat_map(|(_, _, r)| r.iter().flat_map(|r| r.0.first().into_iter().chain(r.1.as_ref().and_then(|o| o.first())))))
         .chain(breaks.iter().flat_map(|(d, b)| std::iter::once(d).chain(b.iter().filter_map(|b| match b {
             BreakRef::Object(h) => Some(h),
             BreakRef::Manual(..) => None,
@@ -238,23 +238,30 @@ pub fn read_bytes_with(bytes: &[u8], vertices: HashMap<String, Vec<PolyVertex>>)
         let found: Vec<draftwork_core::DimRef> = refs
             .into_iter()
             .filter_map(|(path, o, r)| {
-                let other = match o {
-                    Some(o) => Some(object(&o)?),
-                    None => None,
+                // The object, inside the blocks of an insert: its place in each block.
+                let resolve = |path: &[String]| -> Option<(draftwork_core::EntityId, Option<draftwork_core::BlockPath>)> {
+                    let id = object(path.first()?)?;
+                    let mut indices = vec![];
+                    let mut kind = kind_of(id)?;
+                    for h in &path[1..] {
+                        let draftwork_core::EntityKind::Insert(ins) = kind else { return None };
+                        let source = u64::from_str_radix(h, 16).ok()?;
+                        let (i, e) = doc.block(&ins.block)?.entities.iter().enumerate().find(|(_, e)| e.source == source)?;
+                        indices.push(i as u32);
+                        kind = &e.kind;
+                    }
+                    let inner = if indices.is_empty() { None } else { Some(draftwork_core::BlockPath::new(&indices)?) };
+                    Some((id, inner))
                 };
-                let id = object(path.first()?)?;
-                // Inside the blocks of an insert: the place of each object in its block.
-                let mut indices = vec![];
-                let mut kind = kind_of(id)?;
-                for h in &path[1..] {
-                    let draftwork_core::EntityKind::Insert(ins) = kind else { return None };
-                    let source = u64::from_str_radix(h, 16).ok()?;
-                    let (i, e) = doc.block(&ins.block)?.entities.iter().enumerate().find(|(_, e)| e.source == source)?;
-                    indices.push(i as u32);
-                    kind = &e.kind;
-                }
-                let inner = if indices.is_empty() { None } else { Some(draftwork_core::BlockPath::new(&indices)?) };
-                Some(draftwork_core::DimRef { id, other, inner, ..r })
+                let (other, other_inner) = match o {
+                    Some(o) => {
+                        let (id, inner) = resolve(&o)?;
+                        (Some(id), inner)
+                    }
+                    None => (None, None),
+                };
+                let (id, inner) = resolve(&path)?;
+                Some(draftwork_core::DimRef { id, other, inner, other_inner, ..r })
             })
             .collect();
         if let Some((block, at)) = paper {
@@ -474,7 +481,7 @@ fn read_breaks(pairs: &[Pair]) -> Vec<(String, Vec<BreakRef>)> {
 
 /// Handle of a dimension, its tied points, and the handles of the objects (and of the
 /// second one of an intersection) it follows.
-type Association = (String, usize, Vec<(Vec<String>, Option<String>, draftwork_core::DimRef)>);
+type Association = (String, usize, Vec<(Vec<String>, Option<Vec<String>>, draftwork_core::DimRef)>);
 
 /// The DIMASSOC objects: the handle of the dimension, how many of its points are tied,
 /// and the handle of every object it follows.
@@ -535,14 +542,14 @@ fn read_associations(pairs: &[Pair]) -> Vec<Association> {
                     _ => None,
                 };
                 let path = if vertex.is_some() { named[..1].to_vec() } else { named };
-                let others = part.iter().filter(|p| p.code == 332).count();
+                let others: Vec<String> = part.iter().filter(|p| p.code == 332).map(|p| p.value.trim().to_uppercase()).collect();
                 let crossing = matches!(kind, Some(draftwork_core::PointRef::Intersection | draftwork_core::PointRef::Apparent));
-                // The crossings of objects inside blocks are not followed.
-                let fits = if crossing { path.len() == 1 && others == 1 } else { !path.is_empty() && path.len() <= 1 + draftwork_core::BlockPath::MAX && others == 0 };
+                let named = |p: &[String]| !p.is_empty() && p.len() <= 1 + draftwork_core::BlockPath::MAX;
+                let fits = named(&path) && if crossing { named(&others) } else { others.is_empty() };
                 if let (Some(kind), true) = (kind, fits) {
                     let segment = vertex.unwrap_or_else(|| get(91).map_or(0, |p| p.i().max(0) as u32));
-                    let r = draftwork_core::DimRef { slot, id: Default::default(), other: None, kind, segment, param: get(40).map_or(0.0, |p| p.f()), inner: None };
-                    out.push((path, get(332).map(|p| p.value.trim().to_uppercase()), r));
+                    let r = draftwork_core::DimRef { slot, id: Default::default(), other: None, kind, segment, param: get(40).map_or(0.0, |p| p.f()), inner: None, other_inner: None };
+                    out.push((path, crossing.then_some(others), r));
                 }
             }
             Some((dim, count, out))
