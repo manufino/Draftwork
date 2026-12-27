@@ -306,6 +306,7 @@ fn text_field(e: &Entity) -> Option<&str> {
     match &e.kind {
         EntityKind::Text(t) => t.field.as_deref(),
         EntityKind::MText(m) => m.field.as_deref(),
+        EntityKind::AttDef(a) => a.text.field.as_deref(),
         _ => None,
     }
 }
@@ -602,7 +603,17 @@ fn write(doc: &Document, mut w: W) -> W {
     w.pair(280, 0);
     w.pair(281, 0);
     // Fields of the texts (as written by AutoCAD).
-    let texts_with_fields = doc.entities().chain(doc.blocks().flat_map(|b| b.entities.iter())).filter_map(text_field).collect::<Vec<_>>();
+    fn attribute_fields(e: &Entity) -> Vec<&str> {
+        match &e.kind {
+            EntityKind::Insert(i) => i.attributes.iter().filter_map(|a| a.text.field.as_deref()).collect(),
+            _ => vec![],
+        }
+    }
+    let texts_with_fields = doc
+        .entities()
+        .chain(doc.blocks().flat_map(|b| b.entities.iter()))
+        .flat_map(|e| text_field(e).into_iter().chain(attribute_fields(e)))
+        .collect::<Vec<_>>();
     if !texts_with_fields.is_empty() {
         for (name, cpp, flags) in [("FIELD", "AcDbField", 1152), ("FIELDLIST", "AcDbFieldList", 1152)] {
             w.pair(0, "CLASS");
@@ -1435,10 +1446,12 @@ fn entity_head(w: &mut W, kind: &str, e: &Entity, owner: u64) -> u64 {
         w.block_member_handles.insert(at, h);
     }
     let field = text_field(e);
+    // Attributes with fields: written anew with their dictionaries.
+    let attribute_fields = matches!(&e.kind, EntityKind::Insert(i) if i.attributes.iter().any(|a| a.text.field.is_some()));
     if e.source != 0 {
         let first = *w.sources.entry(e.source).or_insert(h) == h;
         // In a group or tied to objects: what names them is written anew.
-        if first && (!e.touched || w.only_moved(e)) && !w.group_of.contains_key(&e.id) && !w.dim_dicts.contains_key(&e.id) && layout_member.is_none() && field.is_none() {
+        if first && (!e.touched || w.only_moved(e)) && !w.group_of.contains_key(&e.id) && !w.dim_dicts.contains_key(&e.id) && layout_member.is_none() && field.is_none() && !attribute_fields {
             w.untouched.insert(h);
         }
     }
@@ -2976,5 +2989,52 @@ WIPEOUT
         let fields = again.entities().filter(|e| matches!(&e.kind, EntityKind::Text(t) if t.field.is_some()) || matches!(&e.kind, EntityKind::MText(m) if m.field.is_some())).count();
         assert_eq!(fields, 1);
         let _ = (m, t);
+    }
+
+    /// Fields of attribute definitions and of attributes, as AutoCAD writes them: an
+    /// attribute with the default value keeps its fields, one given a value has none.
+    #[test]
+    fn attribute_fields_round_trip() {
+        let mut d = Document::new();
+        let mut b = Block::new("BK", Point2::ZERO);
+        let mut a = AttDef::new(Point2::ZERO, 2.5, "TAG1", "Prompt1", "Def g");
+        a.text.field = Some(r#"Def %<\AcVar Filename \f "%fn2">%"#.into());
+        b.entities.push(Entity::new(a));
+        b.entities.push(Entity::new(AttDef::new(Point2::new(0.0, -5.0), 2.5, "TAG2", "Prompt2", "plain")));
+        d.insert_block(b.clone());
+        let mut ins = Insert::new("BK", Point2::new(10.0, 10.0));
+        ins.attributes = b.attributes_for(&ins, &[("TAG2".into(), "Ins x".into())]);
+        ins.attributes[1].text.field = Some(r#"Ins %<\AcVar Login>%"#.into());
+        d.add(Entity::new(ins.clone()));
+        ins.attributes = b.attributes_for(&ins, &[("TAG1".into(), "mine".into())]);
+        d.add(Entity::new(ins));
+        let out = write_string(&d);
+        assert_eq!(out.matches("ACAD_FIELD\n").count(), 3);
+        let (mut r, _) = read_bytes(out.as_bytes()).unwrap();
+        let fields = |r: &Document| -> Vec<Option<String>> {
+            r.entities().flat_map(|e| match &e.kind {
+                EntityKind::Insert(i) => i.attributes.iter().map(|a| a.text.field.clone()).collect(),
+                _ => vec![],
+            }).collect()
+        };
+        let def = Some(r#"Def %<\AcVar Filename \f "%fn2">%"#.to_string());
+        assert_eq!(fields(&r), [def.clone(), Some(r#"Ins %<\AcVar Login>%"#.into()), None, None]);
+        let in_block = r.block("BK").unwrap().entities.iter().find_map(|e| match &e.kind {
+            EntityKind::AttDef(a) => a.text.field.clone(),
+            _ => None,
+        });
+        assert_eq!(in_block, def);
+        // Worked out again for the file, and lost when the value is written anew.
+        let ctx = draftwork_core::fields::FieldContext::new(Some(std::path::Path::new("C:/a/plan.dxf")));
+        assert_eq!(r.update_fields(&ctx), 2);
+        let first = r.entities().find(|e| matches!(e.kind, EntityKind::Insert(_))).unwrap().clone();
+        let EntityKind::Insert(i) = &first.kind else { unreachable!() };
+        assert_eq!(i.attributes[0].text.value, "Def plan");
+        let mut edited = first.clone();
+        if let EntityKind::Insert(i) = &mut edited.kind {
+            i.attributes[0].text.value = "by hand".into();
+        }
+        r.replace(first.id, edited);
+        assert_eq!(fields(&r)[0], None);
     }
 }

@@ -298,15 +298,25 @@ pub fn read_bytes_with(bytes: &[u8], vertices: HashMap<String, Vec<PolyVertex>>)
             match &mut e.kind {
                 EntityKind::Text(t) => t.field = code,
                 EntityKind::MText(m) => m.field = code,
+                EntityKind::AttDef(a) => a.text.field = code,
+                EntityKind::Insert(i) => {
+                    for a in &mut i.attributes {
+                        a.text.field = fields.get(&a.source).map(|c| resolve(c));
+                    }
+                }
                 _ => {}
             }
         };
-        let texts: Vec<_> = doc.entities().filter(|e| fields.contains_key(&e.source)).map(|e| e.id).collect();
+        // Texts, attribute definitions and inserts with attributes that have fields.
+        let has = |e: &draftwork_core::Entity| {
+            fields.contains_key(&e.source) || matches!(&e.kind, EntityKind::Insert(i) if i.attributes.iter().any(|a| fields.contains_key(&a.source)))
+        };
+        let texts: Vec<_> = doc.entities().filter(|e| has(e)).map(|e| e.id).collect();
         for id in texts {
             doc.modify(id, set);
         }
         doc.retain_block_entities(|e| {
-            if fields.contains_key(&e.source) {
+            if has(e) {
                 set(e);
             }
             true

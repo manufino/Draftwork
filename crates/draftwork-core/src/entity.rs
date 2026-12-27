@@ -614,6 +614,10 @@ impl AttDef {
         let mut k = EntityKind::Text(Text { value: String::new(), ..self.text.clone() });
         k.transform(xf);
         let EntityKind::Text(mut text) = k else { unreachable!() };
+        // The fields of the default value, while the value is that.
+        if value != self.default {
+            text.field = None;
+        }
         text.value = value.to_string();
         Attribute { tag: self.tag.clone(), text, invisible: self.invisible, hidden: false, props: None, source: 0 }
     }

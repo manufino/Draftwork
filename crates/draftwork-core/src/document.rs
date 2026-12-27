@@ -584,7 +584,13 @@ impl Document {
                     return None;
                 }
                 let values: Vec<(String, String)> = ins.attributes.iter().map(|a| (a.tag.clone(), a.text.value.clone())).collect();
-                let attrs = b.attributes_for(ins, &values);
+                let mut attrs = b.attributes_for(ins, &values);
+                // The fields of the attributes stay.
+                for a in &mut attrs {
+                    if let Some(f) = ins.attributes.iter().find(|o| o.tag.eq_ignore_ascii_case(&a.tag)).and_then(|o| o.text.field.clone()) {
+                        a.text.field = Some(f);
+                    }
+                }
                 if attrs == ins.attributes {
                     return None;
                 }
@@ -708,6 +714,16 @@ impl Document {
             match (&old.kind, &mut new.kind) {
                 (EntityKind::Text(a), EntityKind::Text(b)) if a.value != b.value && a.field == b.field => b.field = None,
                 (EntityKind::MText(a), EntityKind::MText(b)) if a.value != b.value && a.field == b.field => b.field = None,
+                (EntityKind::AttDef(a), EntityKind::AttDef(b)) if a.default != b.default && a.text.field == b.text.field => b.text.field = None,
+                (EntityKind::Insert(a), EntityKind::Insert(b)) => {
+                    for x in &mut b.attributes {
+                        if let Some(o) = a.attributes.iter().find(|o| o.tag == x.tag) {
+                            if o.text.value != x.text.value && o.text.field == x.text.field {
+                                x.text.field = None;
+                            }
+                        }
+                    }
+                }
                 _ => {}
             }
         }

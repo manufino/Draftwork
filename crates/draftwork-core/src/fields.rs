@@ -494,20 +494,30 @@ impl Document {
     /// does when a drawing is opened, saved or regenerated; returns how many texts
     /// changed. Not undoable: what the fields give is not an edit.
     pub fn update_fields(&mut self, ctx: &FieldContext) -> usize {
-        let value = |doc: &Document, k: &EntityKind| -> Option<String> {
+        // The object with its texts as their fields give them, when they change.
+        let value = |doc: &Document, k: &EntityKind| -> Option<EntityKind> {
+            let eval = |field: &Option<String>, old: &str, escape: bool| field.as_deref().and_then(|f| evaluate(doc, f, ctx, escape)).filter(|v| v != old);
             match k {
-                EntityKind::Text(t) => t.field.as_deref().and_then(|f| evaluate(doc, f, ctx, false)).filter(|v| *v != t.value),
-                EntityKind::MText(m) => m.field.as_deref().and_then(|f| evaluate(doc, f, ctx, true)).filter(|v| *v != m.value),
+                EntityKind::Text(t) => eval(&t.field, &t.value, false).map(|v| EntityKind::Text(crate::entity::Text { value: v, ..t.clone() })),
+                EntityKind::MText(m) => eval(&m.field, &m.value, true).map(|v| EntityKind::MText(crate::entity::MText { value: v, ..m.clone() })),
+                EntityKind::AttDef(a) => eval(&a.text.field, &a.default, false).map(|v| EntityKind::AttDef(crate::entity::AttDef { default: v, ..a.clone() })),
+                EntityKind::Insert(i) => {
+                    let mut n = i.clone();
+                    let mut changed = false;
+                    for a in &mut n.attributes {
+                        if let Some(v) = eval(&a.text.field, &a.text.value, false) {
+                            a.text.value = v;
+                            changed = true;
+                        }
+                    }
+                    changed.then_some(EntityKind::Insert(n))
+                }
                 _ => None,
             }
         };
-        let set = |k: &mut EntityKind, v: String| match k {
-            EntityKind::Text(t) => t.value = v,
-            EntityKind::MText(m) => m.value = v,
-            _ => {}
-        };
+        let set = |k: &mut EntityKind, v: EntityKind| *k = v;
         let mut count = 0;
-        let changed: Vec<(EntityId, String)> = self.entities().filter_map(|e| value(self, &e.kind).map(|v| (e.id, v))).collect();
+        let changed: Vec<(EntityId, EntityKind)> = self.entities().filter_map(|e| value(self, &e.kind).map(|v| (e.id, v))).collect();
         for (id, v) in changed {
             let Some(mut e) = self.entity(id).cloned() else { continue };
             set(&mut e.kind, v);
@@ -517,7 +527,7 @@ impl Document {
             count += 1;
         }
         // Texts of the blocks (and of the layouts not shown).
-        let mut in_blocks: Vec<(String, usize, String)> = vec![];
+        let mut in_blocks: Vec<(String, usize, EntityKind)> = vec![];
         for (name, b) in self.blocks.iter() {
             for (i, e) in b.entities.iter().enumerate() {
                 if let Some(v) = value(self, &e.kind) {
