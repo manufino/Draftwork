@@ -54,6 +54,32 @@ pub struct Header {
     pub limcheck: bool,
     /// Current user coordinate system of the model space (UCSORG, UCSXDIR, UCSYDIR).
     pub ucs: crate::units::Ucs,
+    /// When the drawing was created (TDCREATE): local time, as a Julian day and its
+    /// fraction from midnight. `None`: not known (it is now, when saved).
+    pub created: Option<f64>,
+    /// Drawing properties (DWGPROPS).
+    pub properties: DrawingProperties,
+}
+
+/// The properties of a drawing (DWGPROPS), as the fields show them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DrawingProperties {
+    pub title: String,
+    pub subject: String,
+    pub author: String,
+    pub keywords: String,
+    pub comments: String,
+    pub last_saved_by: String,
+    pub revision: String,
+    pub hyperlink_base: String,
+    /// Custom properties: name and value.
+    pub custom: Vec<(String, String)>,
+}
+
+impl DrawingProperties {
+    pub fn is_empty(&self) -> bool {
+        *self == DrawingProperties::default()
+    }
 }
 
 impl Default for Header {
@@ -86,6 +112,8 @@ impl Default for Header {
             limmax: Point2::new(420.0, 297.0),
             limcheck: false,
             ucs: crate::units::Ucs::WORLD,
+            created: None,
+            properties: DrawingProperties::default(),
         }
     }
 }

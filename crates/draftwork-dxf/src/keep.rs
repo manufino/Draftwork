@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
 
 /// Dictionaries of the named object dictionary that are written from the drawing.
-const OWN_ROOT: [&str; 7] = ["ACAD_GROUP", "ACAD_LAYOUT", "ACAD_PLOTSTYLENAME", "ACAD_IMAGE_DICT", "ACAD_MLEADERSTYLE", "ACAD_MLINESTYLE", "ACAD_FIELDLIST"];
+const OWN_ROOT: [&str; 8] = ["ACAD_GROUP", "ACAD_LAYOUT", "ACAD_PLOTSTYLENAME", "ACAD_IMAGE_DICT", "ACAD_MLEADERSTYLE", "ACAD_MLINESTYLE", "ACAD_FIELDLIST", "DWGPROPS"];
 
 /// Objects that are written from the drawing, and those of the AutoCAD tables (the
 /// tables are converted, and their objects have no AutoCAD 2000 form).
@@ -661,7 +661,7 @@ mod tests {
         let objects = &secs.iter().find(|s| s.0 == "OBJECTS").unwrap().1;
         let d = objects.iter().find(|r| r.handle() == dict).unwrap();
         assert_eq!(owner(d), lh);
-        let x = objects.iter().find(|r| r.kind == "XRECORD").unwrap();
+        let x = objects.iter().find(|r| r.kind == "XRECORD" && r.get(1) != Some("DWGPROPS COOKIE")).unwrap();
         assert_eq!((owner(x), x.get(340).map(hex)), (dict, Some(lh)));
         assert_eq!(entries(d), vec![("MYKEY".to_string(), x.handle())]);
         // The entry of the named object dictionary.
@@ -688,9 +688,12 @@ mod tests {
         // Read again, written again: the same.
         let (again, _) = crate::read_bytes(out.as_bytes()).unwrap();
         let secs2 = records(&crate::write_string(&again));
-        for kind in ["3DSOLID", "XRECORD", "MYOBJECT"] {
+        // (Records of data other than that of the drawing properties.)
+        let record = |secs: &[(String, Vec<DxfRecord>)]| secs.iter().flat_map(|s| s.1.iter()).any(|r| r.kind == "XRECORD" && r.get(1) != Some("DWGPROPS COOKIE"));
+        for kind in ["3DSOLID", "MYOBJECT"] {
             assert!(find(&secs2, kind).is_some(), "{kind}");
         }
+        assert!(record(&secs2));
         assert_eq!(xdata(find(&secs2, "LINE").unwrap()).len(), 3);
 
         // The line erased: what hangs from it goes with it.
@@ -698,7 +701,7 @@ mod tests {
         let id = doc.entities().next().unwrap().id;
         doc.erase(id);
         let secs = records(&crate::write_string(&doc));
-        assert!(find(&secs, "LINE").is_none() && find(&secs, "XRECORD").is_none());
+        assert!(find(&secs, "LINE").is_none() && !record(&secs));
         assert!(find(&secs, "3DSOLID").is_some() && find(&secs, "MYOBJECT").is_some());
     }
 }

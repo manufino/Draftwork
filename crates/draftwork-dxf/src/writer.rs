@@ -314,6 +314,32 @@ fn plan_layouts(w: &mut W, doc: &Document) -> LayoutsOut {
     LayoutsOut { model_handle, paper }
 }
 
+/// The drawing properties, as AutoCAD writes them in a DXF 2000 file: a record of the
+/// named object dictionary (custom properties as "name=value", ten at most).
+fn write_dwgprops(w: &mut W, doc: &Document, h: u64) {
+    let p = &doc.header.properties;
+    w.pair(0, "XRECORD");
+    w.h(5, h);
+    reactors(w, hd::ROOT_DICT);
+    w.h(330, hd::ROOT_DICT);
+    w.pair(100, "AcDbXrecord");
+    w.pair(280, 1);
+    w.pair(1, "DWGPROPS COOKIE");
+    for (code, v) in [(2, &p.title), (3, &p.subject), (4, &p.author), (6, &p.comments), (7, &p.keywords), (8, &p.last_saved_by), (9, &p.revision)] {
+        w.s(code, v);
+    }
+    for i in 0..10 {
+        let v = p.custom.get(i).map_or("=".to_string(), |(k, v)| format!("{k}={v}"));
+        w.s(300 + i as i32, &v);
+    }
+    let now = draftwork_core::fields::Moment::now().julian();
+    w.f(40, 0.0);
+    w.f(41, doc.header.created.unwrap_or(now));
+    w.f(42, now);
+    w.s(1, &p.hyperlink_base);
+    w.pair(90, p.custom.len().min(10));
+}
+
 /// ACAD_LAYOUT dictionary and the LAYOUT objects (plot settings and layout data).
 fn write_layout_objects(w: &mut W, doc: &Document, layouts: &LayoutsOut) {
     w.pair(0, "DICTIONARY");
@@ -475,8 +501,9 @@ fn write_field(w: &mut W, doc: &Document, ctx: &draftwork_core::fields::FieldCon
     for o in &objects {
         w.h(331, w.member_handles.get(o).copied().unwrap_or(0));
     }
-    // The format, where files before AutoCAD 2007 keep it.
-    let format = code.split_once("\\f \"").map_or("", |(_, f)| f.trim_end().trim_end_matches('"'));
+    // The format, where files before AutoCAD 2007 keep it (its own, not that of the
+    // fields inside it).
+    let format = own.split_once("\\f \"").map_or("", |(_, f)| f.trim_end().trim_end_matches('"'));
     if !top && !format.is_empty() {
         w.s(4, format);
     }
@@ -853,7 +880,11 @@ fn write(doc: &Document, mut w: W) -> W {
         w.pair(3, "ACAD_FIELDLIST");
         w.h(350, h);
     }
+    let props = w.next_handle();
+    w.pair(3, "DWGPROPS");
+    w.h(350, props);
     write_layout_objects(&mut w, doc, &layouts);
+    write_dwgprops(&mut w, doc, props);
     if let Some(d) = image_dict {
         write_image_objects(&mut w, d);
     }
@@ -1034,6 +1065,12 @@ fn write_header(w: &mut W, doc: &Document) {
     w.pair(3, "ANSI_1252");
     w.pair(9, "$HANDSEED");
     w.pair(5, "__HANDSEED__");
+    // Created (as read, or now) and saved now.
+    let now = draftwork_core::fields::Moment::now().julian();
+    w.pair(9, "$TDCREATE");
+    w.f(40, h.created.unwrap_or(now));
+    w.pair(9, "$TDUPDATE");
+    w.f(40, now);
     w.pair(9, "$INSBASE");
     w.pt(10, h.insbase);
     w.pair(9, "$EXTMIN");

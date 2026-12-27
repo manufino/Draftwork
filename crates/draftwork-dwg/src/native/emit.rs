@@ -211,6 +211,8 @@ pub fn to_dxf(version: &str, header: &[super::header::HeaderVar], objs: &[Obj], 
     let written = |o: &Obj| match o.kind.as_str() {
         "LAYOUT" | "IMAGEDEF" | "MLINESTYLE" | "GROUP" | "DIMASSOC" | "BREAKDATA" | "MLEADERSTYLE" | "FIELD" => true,
         "DICTIONARY" => group_owners.contains(&o.handle) || field_dicts.contains(&o.handle),
+        // The drawing properties (AutoCAD 2000 files).
+        "XRECORD" => o.codes.iter().any(|(c, v)| *c == 1 && matches!(v, V::S(s) if s == "DWGPROPS COOKIE")),
         _ => false,
     };
     for o in objs.iter().filter(|o| written(o)) {

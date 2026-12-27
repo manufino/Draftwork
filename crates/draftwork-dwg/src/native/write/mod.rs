@@ -127,6 +127,8 @@ pub fn encode(dxf: Dxf) -> Result<Vec<u8>, String> {
 /// The encoded contents of a file: header variables, classes, objects by handle.
 struct Parts {
     vars: Vec<u8>,
+    /// The drawing properties (AcDb:SummaryInfo), from AutoCAD 2004.
+    summary: Vec<u8>,
     classes: Vec<Rec>,
     objects: BTreeMap<u64, Vec<u8>>,
     metric: u16,
@@ -376,6 +378,21 @@ fn build(
         }
     }
 
+    // The drawing properties: from AutoCAD 2004 in their own section, not a record of
+    // the named object dictionary.
+    let props = dxf.objects.iter().position(|r| r.kind == "XRECORD" && r.get(1) == Some("DWGPROPS COOKIE"));
+    let mut summary = vec![];
+    if let Some(i) = props.filter(|_| bitw::r2004()) {
+        let r = dxf.objects.remove(i);
+        summary = summary_info(&r, bitw::r2007());
+        let h = format!("{:X}", r.handle());
+        if let Some(root) = dxf.objects.iter_mut().find(|r| r.kind == "DICTIONARY") {
+            if let Some(at) = root.pairs.windows(2).position(|w| w[0].0 == 3 && w[0].1 == "DWGPROPS" && w[1].1.trim().eq_ignore_ascii_case(&h)) {
+                root.pairs.drain(at..at + 2);
+            }
+        }
+    }
+
     // Dictionaries: the named object dictionary is the first one.
     let root_idx = dxf.objects.iter().position(|r| r.kind == "DICTIONARY").ok_or("the drawing has no dictionary")?;
     let root = dxf.objects[root_idx].handle();
@@ -475,6 +492,7 @@ fn build(
             ("FIELDLIST", Some(c)) => tables::fieldlist(r, c),
             ("MLINESTYLE", _) => tables::mlinestyle(r, &ctx),
             ("IMAGEDEF_REACTOR", Some(c)) => tables::imagedef_reactor(r, c),
+            ("XRECORD", _) if r.get(1) == Some("DWGPROPS COOKIE") => tables::xrecord(r),
             (kind, _) => {
                 log::warn!("DWG writer: object {kind} not written");
                 continue;
@@ -548,6 +566,7 @@ fn build(
     }
     Ok(Parts {
         vars,
+        summary,
         classes,
         objects,
         metric: metric as u16,
@@ -577,6 +596,65 @@ pub(crate) fn parallel<T: Sync, U: Send>(items: &[T], init: impl Fn() + Sync, f:
     });
     parts.sort_by_key(|(i, _)| *i);
     parts.into_iter().flat_map(|(_, p)| p).collect()
+}
+
+/// The AcDb:SummaryInfo section of the drawing properties of the DXF (its DWGPROPS
+/// record), as AutoCAD writes it: texts of 8 bits up to 2004, of 16 from 2007.
+fn summary_info(r: &Rec, wide: bool) -> Vec<u8> {
+    let mut out = vec![];
+    // The texts of the DXF have their characters out of ASCII as \U+XXXX.
+    let decode = |v: &str| -> String {
+        let mut s = String::new();
+        let mut rest = v;
+        while let Some(i) = rest.find("\\U+") {
+            s.push_str(&rest[..i]);
+            match rest.get(i + 3..i + 7).and_then(|h| u32::from_str_radix(h, 16).ok()).and_then(char::from_u32) {
+                Some(c) => {
+                    s.push(c);
+                    rest = &rest[i + 7..];
+                }
+                None => {
+                    s.push_str("\\U+");
+                    rest = &rest[i + 3..];
+                }
+            }
+        }
+        s.push_str(rest);
+        s
+    };
+    let text = |out: &mut Vec<u8>, v: &str| {
+        let v = decode(v);
+        if wide {
+            let units: Vec<u16> = v.encode_utf16().chain([0]).collect();
+            out.extend((units.len() as u16).to_le_bytes());
+            units.iter().for_each(|u| out.extend(u.to_le_bytes()));
+        } else {
+            let bytes: Vec<u8> = v.chars().map(|c| if (c as u32) < 256 { c as u8 } else { b'?' }).chain([0]).collect();
+            out.extend((bytes.len() as u16).to_le_bytes());
+            out.extend(bytes);
+        }
+    };
+    let hyperlink = r.all(1).nth(1).unwrap_or_default().to_string();
+    for code in [2, 3, 4, 7, 6, 8, 9] {
+        text(&mut out, &r.s(code));
+    }
+    text(&mut out, &hyperlink);
+    // Editing time, then creation and update in UTC.
+    out.extend([0u8; 8]);
+    let (days, ms) = julian_now();
+    let created = Some(r.f(41, 0.0)).filter(|j| *j > 0.0).map(draftwork_core::fields::Moment::utc_julian);
+    let (cd, cms) = created.map_or((days, ms), |j| (j.floor() as u32, ((j - j.floor()) * 86_400_000.0).round() as u32));
+    for v in [cd, cms, days, ms] {
+        out.extend(v.to_le_bytes());
+    }
+    let custom: Vec<(String, String)> = (300..310).filter_map(|c| r.get(c)).filter_map(|v| v.split_once('=')).filter(|(k, _)| !k.is_empty()).map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    out.extend((custom.len() as u16).to_le_bytes());
+    for (k, v) in &custom {
+        text(&mut out, k);
+        text(&mut out, v);
+    }
+    out.extend([0u8; 8]);
+    out
 }
 
 /// Julian day and milliseconds of the current time.
@@ -651,6 +729,9 @@ fn assemble_r2004(p: &Parts, ver: Ver, preview: &(Vec<u8>, bool)) -> Vec<u8> {
             data: preview::section(&preview.0, preview.1, 0x120),
             compressed: false,
         });
+    }
+    if !p.summary.is_empty() {
+        sections.push(Section { name: "AcDb:SummaryInfo", id: 9, data: p.summary.clone(), compressed: false });
     }
     sections.extend([
         Section {

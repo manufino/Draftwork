@@ -278,9 +278,13 @@ and automation.
    Dimensions of the layouts tied to objects of the model through a viewport,
    following them and the viewport, in DXF and DWG 2000 to 2018 as AutoCAD writes
    them.
-   Missing: the fields
-   Draftwork cannot
-   work out (creation date, drawing properties, formulas: they keep their value).
+   Fields of the creation date (that of the file, as AutoCAD shows it), of the
+   drawing properties (title, subject, author, keywords, comments, last saved by,
+   hyperlink base, custom properties) and formulas
+   (+ - * / and parentheses, with the fields inside them), as AutoCAD works them out;
+   the properties and the creation date of the drawing (TDCREATE, before lost when
+   saving) kept in DXF and DWG 2000 to 2018 as AutoCAD writes them; the new fields in
+   the Field window.
    Oblique texts drawn slanted on screen and in PDF; multiline texts take the width
    and obliquing of their style, as AutoCAD; their texts in other fonts exploded with
    the MtXpl_ text styles AutoCAD makes.

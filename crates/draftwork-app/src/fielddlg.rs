@@ -9,8 +9,22 @@ use draftwork_core::fields::{FieldContext, evaluate, object_code, object_propert
 use draftwork_i18n::t;
 
 /// The field names of the window and the variable of each (`None`: an object).
-const NAMES: [(&str, Option<&str>); 6] =
-    [("Date", Some("Date")), ("SaveDate", Some("SaveDate")), ("Filename", Some("Filename")), ("Login", Some("Login")), ("CurrentLayout", Some("ctab")), ("Object", None)];
+const NAMES: [(&str, Option<&str>); 14] = [
+    ("Date", Some("Date")),
+    ("CreateDate", Some("CreateDate")),
+    ("SaveDate", Some("SaveDate")),
+    ("Filename", Some("Filename")),
+    ("Login", Some("Login")),
+    ("CurrentLayout", Some("ctab")),
+    ("Title", Some("Title")),
+    ("Subject", Some("Subject")),
+    ("Author", Some("Author")),
+    ("Keywords", Some("Keywords")),
+    ("Comments", Some("Comments")),
+    ("LastSavedBy", Some("LastSavedBy")),
+    ("HyperlinkBase", Some("HyperlinkBase")),
+    ("Object", None),
+];
 
 /// The date formats offered (Windows pictures; empty: the short date of the system).
 const DATE_FORMATS: [&str; 12] =
@@ -44,7 +58,7 @@ impl FieldDialog {
     fn code(&self) -> Option<String> {
         let tc = if self.case > 0 { format!("%tc{}", self.case) } else { String::new() };
         match NAMES[self.name].1 {
-            Some("Date") | Some("SaveDate") => Some(variable_code(NAMES[self.name].1?, &self.date)),
+            Some("Date") | Some("CreateDate") | Some("SaveDate") => Some(variable_code(NAMES[self.name].1?, &self.date)),
             Some("Filename") => {
                 let fn_code = match (self.path, self.extension) {
                     (0, false) => "%fn2",
@@ -102,7 +116,7 @@ pub fn show(app: &mut DraftworkApp, ctx: &egui::Context) {
             ui.vertical(|ui| {
                 ui.set_min_width(300.0);
                 match NAMES[dlg.name].1 {
-                    Some("Date") | Some("SaveDate") => {
+                    Some("Date") | Some("CreateDate") | Some("SaveDate") => {
                         ui.label(t!("Date format:"));
                         ui.text_edit_singleline(&mut dlg.date);
                         ui.label(t!("Examples:"));

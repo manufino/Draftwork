@@ -176,7 +176,12 @@ fn read_vars(data: &[u8], ver: Ver, maint: u8, out: &mut Vec<HeaderVar>) -> R<()
     x.skip_bd(1 + 5 + 4 + 2)?; // PLINEWID, USERR1-5, CHAMFERA-D, FACETRES, CMLSCALE
     let celtscale = x.d.bd()?;
     x.tv_old()?; // MENU
-    x.skip_bl(4)?; // TDUCREATE, TDUUPDATE
+    // TDUCREATE (UTC), then TDUUPDATE.
+    let (days, ms) = (x.d.bl()?, x.d.bl()?);
+    if days > 0 {
+        out.push(("$TDUCREATE".into(), vec![(40, f(days as f64 + ms as f64 / 86_400_000.0))]));
+    }
+    x.skip_bl(2)?;
     if ver >= Ver::R2004 {
         x.skip_bl(3)?;
     }
@@ -301,4 +306,35 @@ fn read_vars(data: &[u8], ver: Ver, maint: u8, out: &mut Vec<HeaderVar>) -> R<()
     let insunits = x.d.bs()?;
     out.push(("$INSUNITS".into(), vec![(70, V::I(insunits as i64))]));
     Ok(())
+}
+
+/// The drawing properties of the AcDb:SummaryInfo section (AutoCAD 2004 and later), as
+/// the header variables of a DXF file: texts of 8 bits up to 2004, of 16 from 2007.
+pub fn summary(data: &[u8], wide: bool) -> Vec<HeaderVar> {
+    // A text: its length (with the final zero), then its characters.
+    fn text(data: &[u8], i: &mut usize, wide: bool) -> Option<String> {
+        let n = u16::from_le_bytes(data.get(*i..*i + 2)?.try_into().ok()?) as usize;
+        *i += 2;
+        let size = if wide { 2 * n } else { n };
+        let b = data.get(*i..*i + size)?;
+        *i += size;
+        let s: String = if wide { String::from_utf16_lossy(&b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()) } else { b.iter().map(|&c| c as char).collect() };
+        Some(s.trim_end_matches('\0').to_string())
+    }
+    let mut out = vec![];
+    let mut i = 0;
+    for name in ["$TITLE", "$SUBJECT", "$AUTHOR", "$KEYWORDS", "$COMMENTS", "$LASTSAVEDBY", "$REVISIONNUMBER", "$HYPERLINKBASE"] {
+        let Some(v) = text(data, &mut i, wide) else { return out };
+        out.push((name.into(), vec![(1, V::S(v))]));
+    }
+    // Editing time, creation and update (UTC), then the custom properties.
+    i += 24;
+    let Some(n) = data.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]])) else { return out };
+    i += 2;
+    for _ in 0..n.min(1000) {
+        let (Some(k), Some(v)) = (text(data, &mut i, wide), text(data, &mut i, wide)) else { break };
+        out.push(("$CUSTOMPROPERTYTAG".into(), vec![(1, V::S(k))]));
+        out.push(("$CUSTOMPROPERTY".into(), vec![(1, V::S(v))]));
+    }
+    out
 }

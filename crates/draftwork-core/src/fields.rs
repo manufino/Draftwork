@@ -55,6 +55,38 @@ impl Moment {
         utc
     }
 
+    /// A date of AutoCAD (TDCREATE...): a Julian day and its fraction from midnight.
+    pub fn from_julian(j: f64) -> Moment {
+        let days = j.floor() as i64 - 2_440_588;
+        let secs = ((j - j.floor()) * 86_400.0).round() as i64;
+        Moment::utc(days * 86_400 + secs)
+    }
+
+    /// The same, of this moment.
+    pub fn julian(self) -> f64 {
+        // Howard Hinnant's days from civil.
+        let (y, m, d) = (self.year as i64 - i64::from(self.month <= 2), self.month as i64, self.day as i64);
+        let era = y.div_euclid(400);
+        let yoe = y - era * 400;
+        let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        let days = era * 146_097 + doe - 719_468;
+        (days + 2_440_588) as f64 + (self.hour as f64 * 3600.0 + self.minute as f64 * 60.0 + self.second as f64) / 86_400.0
+    }
+
+    /// A date of AutoCAD in UTC (TDUCREATE...) in local time.
+    pub fn local_julian(utc: f64) -> f64 {
+        let secs = ((utc - 2_440_588.0) * 86_400.0).round() as i64;
+        let t = if secs >= 0 { std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs as u64) } else { std::time::UNIX_EPOCH - std::time::Duration::from_secs(secs.unsigned_abs()) };
+        Moment::of(t).julian()
+    }
+
+    /// A date of AutoCAD in local time in UTC.
+    pub fn utc_julian(local: f64) -> f64 {
+        // The difference from UTC at that time.
+        local - (Moment::local_julian(local) - local)
+    }
+
     /// The UTC time of seconds since 1970 (Howard Hinnant's civil date).
     fn utc(secs: i64) -> Moment {
         let days = secs.div_euclid(86_400);
@@ -107,6 +139,8 @@ pub struct FieldContext {
     pub file: Option<PathBuf>,
     /// When the drawing was last saved.
     pub saved: Option<Moment>,
+    /// When its file was created (what AutoCAD shows as the creation date).
+    pub created: Option<Moment>,
     pub login: String,
     /// The layout being shown ("Model").
     pub layout: String,
@@ -118,11 +152,14 @@ pub struct FieldContext {
 impl FieldContext {
     /// Now, for a drawing in a file (its time is that of the last save).
     pub fn new(file: Option<&Path>) -> FieldContext {
-        let saved = file.and_then(|f| std::fs::metadata(f).ok()).and_then(|m| m.modified().ok()).map(Moment::of);
+        let meta = file.and_then(|f| std::fs::metadata(f).ok());
+        let saved = meta.as_ref().and_then(|m| m.modified().ok()).map(Moment::of);
+        let created = meta.as_ref().and_then(|m| m.created().ok()).map(Moment::of);
         FieldContext {
             now: Moment::now(),
             file: file.map(Path::to_path_buf),
             saved,
+            created,
             login: std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default(),
             layout: "Model".into(),
             system_locale: true,
@@ -219,7 +256,20 @@ fn field_len(s: &str) -> Option<usize> {
 
 /// The format of a field (`\f "..."`), and what comes before it.
 fn split_format(code: &str) -> (&str, &str) {
-    match code.find("\\f \"") {
+    // The format of the field, not of the fields inside it.
+    let mut depth = 0;
+    let mut at = None;
+    for (i, _) in code.char_indices() {
+        let rest = &code[i..];
+        if rest.starts_with("%<") {
+            depth += 1;
+        } else if rest.starts_with(">%") && depth > 0 {
+            depth -= 1;
+        } else if depth == 0 && rest.starts_with("\\f \"") {
+            at = Some(i);
+        }
+    }
+    match at {
         Some(i) => {
             let f = &code[i + 4..];
             (code[..i].trim(), f.strip_suffix('"').unwrap_or(f).trim_end_matches('"'))
@@ -239,8 +289,33 @@ fn field(doc: &Document, code: &str, ctx: &FieldContext) -> Option<String> {
             "filename" => ctx.file.as_deref().map(|p| file_name(p, format)),
             "login" => Some(case(&ctx.login, digit_after(format, "%tc"))),
             "ctab" => Some(case(&ctx.layout, digit_after(format, "%tc"))),
-            _ => None,
+            // The creation of the file, as AutoCAD shows it (not TDCREATE).
+            "createdate" => ctx.created.map(|m| date(m, format, ctx.system_locale)),
+            n => {
+                let p = &doc.header.properties;
+                let v = match n {
+                    "title" => &p.title,
+                    "subject" => &p.subject,
+                    "author" => &p.author,
+                    "keywords" => &p.keywords,
+                    "comments" => &p.comments,
+                    "lastsavedby" => &p.last_saved_by,
+                    "hyperlinkbase" => &p.hyperlink_base,
+                    _ => {
+                        let key = n.strip_prefix("customdp.")?;
+                        &p.custom.iter().find(|(k, _)| k.eq_ignore_ascii_case(key))?.1
+                    }
+                };
+                // An empty property shows dashes, as with AutoCAD.
+                Some(if v.is_empty() { "----".to_string() } else { case(v, digit_after(format, "%tc")) })
+            }
         };
+    }
+    // A formula: the fields inside it worked out, then the arithmetic.
+    if let Some(expr) = head.strip_prefix("\\AcExpr") {
+        let expr = evaluate(doc, expr.trim(), ctx, false)?;
+        let v = Formula { s: expr.as_bytes(), i: 0 }.value()?;
+        return v.is_finite().then(|| number(doc, v, format));
     }
     if let Some(rest) = head.strip_prefix("\\AcObjProp") {
         // \AcObjProp[.16.2] Object(%<\_ObjId 12>%).Area
@@ -253,6 +328,81 @@ fn field(doc: &Document, code: &str, ctx: &FieldContext) -> Option<String> {
         return object_property(doc, id, prop, format);
     }
     None
+}
+
+/// The arithmetic of a formula field: numbers, + - * / and parentheses (AutoCAD gives
+/// none for ^).
+struct Formula<'a> {
+    s: &'a [u8],
+    i: usize,
+}
+
+impl Formula<'_> {
+    fn value(mut self) -> Option<f64> {
+        let v = self.sum()?;
+        self.space();
+        (self.i == self.s.len()).then_some(v)
+    }
+
+    fn space(&mut self) {
+        while self.s.get(self.i).is_some_and(|c| c.is_ascii_whitespace()) {
+            self.i += 1;
+        }
+    }
+
+    fn next_is(&mut self, c: u8) -> bool {
+        self.space();
+        let yes = self.s.get(self.i) == Some(&c);
+        if yes {
+            self.i += 1;
+        }
+        yes
+    }
+
+    fn sum(&mut self) -> Option<f64> {
+        let mut v = self.product()?;
+        loop {
+            if self.next_is(b'+') {
+                v += self.product()?;
+            } else if self.next_is(b'-') {
+                v -= self.product()?;
+            } else {
+                return Some(v);
+            }
+        }
+    }
+
+    fn product(&mut self) -> Option<f64> {
+        let mut v = self.unary()?;
+        loop {
+            if self.next_is(b'*') {
+                v *= self.unary()?;
+            } else if self.next_is(b'/') {
+                v /= self.unary()?;
+            } else {
+                return Some(v);
+            }
+        }
+    }
+
+    fn unary(&mut self) -> Option<f64> {
+        if self.next_is(b'-') {
+            return Some(-self.unary()?);
+        }
+        if self.next_is(b'+') {
+            return self.unary();
+        }
+        if self.next_is(b'(') {
+            let v = self.sum()?;
+            return self.next_is(b')').then_some(v);
+        }
+        self.space();
+        let start = self.i;
+        while self.s.get(self.i).is_some_and(|c| c.is_ascii_digit() || *c == b'.' || *c == b'e' || *c == b'E') {
+            self.i += 1;
+        }
+        std::str::from_utf8(&self.s[start..self.i]).ok()?.parse().ok()
+    }
 }
 
 /// A property of an object.
@@ -584,10 +734,32 @@ mod tests {
             now,
             file: Some(PathBuf::from(r"C:\work\fld\g.dxf")),
             saved: Some(now),
+            created: None,
             login: "king".into(),
             layout: "Model".into(),
             system_locale: false,
         }
+    }
+
+    /// The drawing properties and the creation date, as AutoCAD shows them.
+    #[test]
+    fn properties_and_creation() {
+        let mut doc = Document::new();
+        let p = &mut doc.header.properties;
+        (p.title, p.author) = ("My title".into(), "Ann Author".into());
+        p.custom.push(("Prog".into(), "XYZ".into()));
+        let created = Moment { year: 2026, month: 12, day: 27, weekday: 0, hour: 20, minute: 46, second: 10 };
+        let ev = |s: &str| evaluate(&doc, s, &FieldContext { created: Some(created), ..ctx() }, false);
+        assert_eq!(ev(r#"%<\AcVar Title>%|%<\AcVar Author \f "%tc1">%|%<\AcVar Subject>%"#).unwrap(), "My title|ANN AUTHOR|----");
+        assert_eq!(ev(r"%<\AcVar CustomDP.prog>%").unwrap(), "XYZ");
+        assert_eq!(ev(r"%<\AcVar CustomDP.Other>%"), None);
+        assert_eq!(ev(r#"%<\AcVar CreateDate \f "dd/MM/yyyy HH:mm">%"#).unwrap(), "27/12/2026 20:46");
+        // Julian dates both ways.
+        let m = Moment::from_julian(2_461_402.865_393_519);
+        assert_eq!((m.year, m.month, m.day, m.weekday, m.hour, m.minute, m.second), (2026, 12, 27, 0, 20, 46, 10));
+        assert!((m.julian() - 2_461_402.865_393_519).abs() < 1.0 / 86_400.0);
+        let j = 2_461_402.5;
+        assert!((Moment::utc_julian(Moment::local_julian(j)) - j).abs() < 1e-9);
     }
 
     /// Dates, file names, objects, as AutoCAD writes them.
@@ -614,8 +786,13 @@ mod tests {
         let len = format!(r"L=%<\AcObjProp Object(%<\_ObjId {}>%).Length>%", l.0);
         assert_eq!(ev(&doc, &len).unwrap(), "L=50.000000");
         // What is not known keeps the text as it is.
-        assert_eq!(ev(&doc, r"%<\AcVar Author>%"), None);
-        assert_eq!(ev(&doc, r"%<\AcExpr (1+2)>%"), None);
+        assert_eq!(ev(&doc, r"%<\AcVar Author>%").as_deref(), Some("----"));
+        assert_eq!(ev(&doc, r"%<\AcVar CreateDate>%"), None);
+        // Formulas, with the fields inside them.
+        let a = format!(r#"%<\AcObjProp Object(%<\_ObjId {}>%).Area>%"#, c.0);
+        assert_eq!(ev(&doc, &format!(r#"%<\AcExpr ({a}/4-0.5) \f "%lu2%pr1">%"#)).unwrap(), "78.0");
+        assert_eq!(ev(&doc, r#"%<\AcExpr (3*(2+1)-10/4) \f "%lu2%pr2">%|%<\AcExpr (-2*-3) \f "%lu2%pr2">%"#).unwrap(), "6.50|6.00");
+        assert_eq!(ev(&doc, r"%<\AcExpr (2^2)>%"), None);
         assert_eq!(ev(&doc, &format!(r"%<\AcObjProp Object(%<\_ObjId {}>%).Area>%", l.0 + 100)), None);
         // The codes the FIELD command writes.
         assert_eq!(variable_code("Date", "dd/MM/yyyy"), r#"%<\AcVar Date \f "dd/MM/yyyy">%"#);

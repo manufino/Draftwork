@@ -72,3 +72,31 @@ fn every_version() {
         }
     }
 }
+
+/// The drawing properties and the creation date in DXF and every DWG version (a
+/// record in DXF and DWG 2000, the summary section from 2004), for their fields.
+#[test]
+fn drawing_properties() {
+    let mut d = sample();
+    let p = &mut d.header.properties;
+    (p.title, p.subject, p.author, p.keywords, p.comments) = ("Tit\u{e8}".into(), "Sub".into(), "Ann".into(), "k1 k2".into(), "Note".into());
+    (p.last_saved_by, p.revision, p.hyperlink_base) = ("king".into(), "R7".into(), "http://h.example".into());
+    p.custom = vec![("Prog".into(), "XYZ".into()), ("Job".into(), "12".into())];
+    d.header.created = Some(2_461_000.75);
+    let check = |r: &Document, what: &str| {
+        assert_eq!(r.header.properties, d.header.properties, "{what}");
+        assert!((r.header.created.unwrap() - 2_461_000.75).abs() < 1e-6, "{what} {:?}", r.header.created);
+    };
+    let (r, _) = draftwork_dxf::read_bytes(draftwork_dxf::write_string(&d).as_bytes()).unwrap();
+    check(&r, "dxf");
+    let dir = std::env::var_os("DRAFTWORK_OUT").map(Into::into).unwrap_or_else(std::env::temp_dir);
+    for v in [DwgVersion::R2000, DwgVersion::R2004, DwgVersion::R2010, DwgVersion::R2018] {
+        let path = dir.join(format!("draftwork_props_{v:?}.dwg"));
+        draftwork_dwg::write_native(&d, &path, v).unwrap();
+        let (r, _, _) = draftwork_dwg::read_file(&path).unwrap();
+        check(&r, &format!("{v:?}"));
+        if std::env::var_os("DRAFTWORK_OUT").is_none() {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}

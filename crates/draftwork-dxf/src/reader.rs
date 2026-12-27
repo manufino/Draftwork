@@ -347,6 +347,7 @@ pub fn read_bytes_with(bytes: &[u8], vertices: HashMap<String, Vec<PolyVertex>>)
         }
         doc.insert_block(b);
     }
+    read_dwgprops(&pairs, &mut doc);
     report.entities = doc.entity_count();
     report.blocks = doc.blocks().filter(|b| !b.name.starts_with('*')).count();
     report.layers = doc.layers.len();
@@ -759,6 +760,44 @@ fn split_records(pairs: &[Pair]) -> Vec<Rec<'_>> {
 
 // ------------------------------------------------------------------ header
 
+/// The drawing properties of a DXF 2000 file: the DWGPROPS record (the creation date
+/// too, when the header has none).
+fn read_dwgprops(pairs: &[Pair], doc: &mut Document) {
+    let Some(r) = split_records(pairs).into_iter().find(|r| r.kind == "XRECORD" && r.s(1).is_some_and(|c| c == "DWGPROPS COOKIE")) else { return };
+    let p = &mut doc.header.properties;
+    if !p.is_empty() {
+        return;
+    }
+    let mut ones = 0;
+    for x in r.pairs {
+        let v = decode_unicode_escapes(&x.value);
+        match x.code {
+            1 => {
+                ones += 1;
+                if ones == 2 {
+                    p.hyperlink_base = v;
+                }
+            }
+            2 => p.title = v,
+            3 => p.subject = v,
+            4 => p.author = v,
+            6 => p.comments = v,
+            7 => p.keywords = v,
+            8 => p.last_saved_by = v,
+            9 => p.revision = v,
+            300..=309 => {
+                if let Some((k, val)) = v.split_once('=')
+                    && !k.is_empty()
+                {
+                    p.custom.push((k.to_string(), val.to_string()));
+                }
+            }
+            41 if doc.header.created.is_none() => doc.header.created = Some(x.f()).filter(|j| *j > 0.0),
+            _ => {}
+        }
+    }
+}
+
 fn read_header(pairs: &[Pair], doc: &mut Document, report: &mut ImportReport) {
     let mut i = 0;
     // UCSORG, UCSXDIR, UCSYDIR as they are read.
@@ -779,6 +818,23 @@ fn read_header(pairs: &[Pair], doc: &mut Document, report: &mut ImportReport) {
                     report.version = h.version.clone();
                 }
                 "$LTSCALE" => h.ltscale = vals.fd(40, 1.0),
+                "$TDCREATE" => h.created = vals.f(40).filter(|j| *j > 0.0),
+                "$TDUCREATE" if h.created.is_none() => h.created = vals.f(40).filter(|j| *j > 0.0).map(draftwork_core::fields::Moment::local_julian),
+                // Drawing properties (DXF 2004 and later).
+                "$TITLE" => h.properties.title = vals.s(1).unwrap_or_default(),
+                "$SUBJECT" => h.properties.subject = vals.s(1).unwrap_or_default(),
+                "$AUTHOR" => h.properties.author = vals.s(1).unwrap_or_default(),
+                "$KEYWORDS" => h.properties.keywords = vals.s(1).unwrap_or_default(),
+                "$COMMENTS" => h.properties.comments = vals.s(1).unwrap_or_default(),
+                "$LASTSAVEDBY" => h.properties.last_saved_by = vals.s(1).unwrap_or_default(),
+                "$REVISIONNUMBER" => h.properties.revision = vals.s(1).unwrap_or_default(),
+                "$HYPERLINKBASE" => h.properties.hyperlink_base = vals.s(1).unwrap_or_default(),
+                "$CUSTOMPROPERTYTAG" => h.properties.custom.push((vals.s(1).unwrap_or_default(), String::new())),
+                "$CUSTOMPROPERTY" => {
+                    if let Some(last) = h.properties.custom.last_mut() {
+                        last.1 = vals.s(1).unwrap_or_default();
+                    }
+                }
                 "$PDMODE" => h.pdmode = vals.i(70).unwrap_or(0) as i32,
                 "$PDSIZE" => h.pdsize = vals.fd(40, 0.0),
                 "$TEXTSIZE" => h.text_size = vals.fd(40, 2.5),

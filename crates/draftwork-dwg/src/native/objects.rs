@@ -580,6 +580,7 @@ impl<'a> Decoder<'a> {
             42 => "DICTIONARY",
             72 => "GROUP",
             73 => "MLINESTYLE",
+            79 => "XRECORD",
             48 => "BLOCK_CONTROL",
             49 => "BLOCK_HEADER",
             51 => "LAYER",
@@ -612,7 +613,7 @@ impl<'a> Decoder<'a> {
         };
         let is_entity = !matches!(
             kind,
-            "BLOCK_CONTROL" | "BLOCK_HEADER" | "LAYER" | "STYLE" | "LTYPE" | "DIMSTYLE" | "LAYOUT" | "APPID" | "IMAGEDEF" | "MLINESTYLE" | "GROUP" | "DICTIONARY" | "DIMASSOC" | "MLEADERSTYLE" | "BREAKDATA" | "FIELD" | "FIELDLIST"
+            "BLOCK_CONTROL" | "BLOCK_HEADER" | "LAYER" | "STYLE" | "LTYPE" | "DIMSTYLE" | "LAYOUT" | "APPID" | "IMAGEDEF" | "MLINESTYLE" | "GROUP" | "DICTIONARY" | "DIMASSOC" | "MLEADERSTYLE" | "BREAKDATA" | "FIELD" | "FIELDLIST" | "XRECORD"
         );
         let mut obj = Obj {
             handle,
@@ -2367,6 +2368,17 @@ impl<'a> Decoder<'a> {
                     obj.push(330, V::H(h));
                 }
             }
+            // Records of data: their strings, numbers and points (those of the
+            // drawing properties are used).
+            "XRECORD" => {
+                let n = o.d.bl()?.clamp(0, 1 << 20) as usize;
+                let mut bytes = Vec::with_capacity(n);
+                for _ in 0..n {
+                    bytes.push(o.d.rc()?);
+                }
+                obj.s(100, "AcDbXrecord".into());
+                xrecord_items(&bytes, self.ver >= Ver::R2007, obj);
+            }
             // Associative dimension: the points present (4 bits) and what they follow.
             "DIMASSOC" => {
                 let dim = o.href()?;
@@ -2475,5 +2487,48 @@ impl<'a> Decoder<'a> {
             _ => {}
         }
         Ok(())
+    }
+}
+
+/// The items of the data of an XRECORD (group code and value), up to the first one of
+/// a kind not known.
+fn xrecord_items(b: &[u8], wide: bool, obj: &mut Obj) {
+    let mut i = 0;
+    let take = |i: &mut usize, n: usize| -> Option<&[u8]> {
+        let s = b.get(*i..*i + n)?;
+        *i += n;
+        Some(s)
+    };
+    let u16_at = |s: &[u8]| u16::from_le_bytes([s[0], s[1]]);
+    while let Some(c) = take(&mut i, 2) {
+        let code = u16_at(c) as i32;
+        let ok = match code {
+            1..=9 | 100..=109 | 300..=309 | 1000..=1009 => (|| {
+                let len = u16_at(take(&mut i, 2)?) as usize;
+                let v = if wide {
+                    let units: Vec<u16> = take(&mut i, len * 2)?.chunks(2).map(u16_at).collect();
+                    String::from_utf16_lossy(&units)
+                } else {
+                    take(&mut i, 1)?; // code page
+                    take(&mut i, len)?.iter().map(|&c| c as char).collect()
+                };
+                obj.s(code, v);
+                Some(())
+            })(),
+            10..=17 => take(&mut i, 24).map(|s| {
+                let f = |k: usize| f64::from_le_bytes(s[k..k + 8].try_into().unwrap());
+                obj.f(code, f(0));
+                obj.f(code + 10, f(8));
+                obj.f(code + 20, f(16));
+            }),
+            40..=59 | 140..=149 => take(&mut i, 8).map(|s| obj.f(code, f64::from_le_bytes(s.try_into().unwrap()))),
+            60..=79 | 170..=179 => take(&mut i, 2).map(|s| obj.i(code, u16_at(s) as i16 as i64)),
+            90..=99 => take(&mut i, 4).map(|s| obj.i(code, i32::from_le_bytes(s.try_into().unwrap()) as i64)),
+            280..=289 | 290..=299 => take(&mut i, 1).map(|s| obj.i(code, s[0] as i64)),
+            _ => None,
+        };
+        if ok.is_none() {
+            break;
+        }
     }
 }

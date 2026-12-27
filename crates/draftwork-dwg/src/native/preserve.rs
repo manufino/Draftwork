@@ -10,7 +10,7 @@ use draftwork_core::preserve::{Opaque, Preserved, TableKind};
 use std::collections::HashMap;
 
 /// Dictionaries of the named object dictionary that are written from the drawing.
-const OWN_ROOT: [&str; 11] = [
+const OWN_ROOT: [&str; 12] = [
     // The data section of the newest versions, taken apart: it goes with the section itself.
     "ACDSDECOMPOSEDATA",
     "ACAD_GROUP",
@@ -23,6 +23,8 @@ const OWN_ROOT: [&str; 11] = [
     "ACAD_MATERIAL",
     "ACAD_COLOR",
     "ACAD_VISUALSTYLE",
+    // The drawing properties (AutoCAD 2000 files): written from the drawing.
+    "DWGPROPS",
 ];
 
 /// Classes whose objects are written from the drawing.
@@ -360,7 +362,8 @@ pub fn collect(dec: &Decoder, version: &str, offsets: &[usize], objs: &[Obj]) ->
             continue;
         }
         // Read (or rebuilt) objects: only what hangs from them.
-        let read = kinds.get(&p.handle).is_some_and(|o| o.kind != "DICTIONARY");
+        // (Records of data are read for the drawing properties only: kept as they are.)
+        let read = kinds.get(&p.handle).is_some_and(|o| o.kind != "DICTIONARY" && o.kind != "XRECORD");
         // (The vertices of polygon meshes, which are not read, are kept with them.)
         let structural = matches!(p.typ, 4 | 5 | 10 | 11 | 48..=71 | 73 | 82);
         if p.typ == 50 {

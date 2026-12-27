@@ -175,7 +175,10 @@ fn decode(data: &[u8], keep: bool) -> Result<Decoded, String> {
         }
     }
     let version = String::from_utf8_lossy(&data[..6]).into_owned();
-    let header = sections.get("AcDb:Header").map(|h| header::read(h, ver, maint)).unwrap_or_default();
+    let mut header = sections.get("AcDb:Header").map(|h| header::read(h, ver, maint)).unwrap_or_default();
+    if let Some(s) = sections.get("AcDb:SummaryInfo") {
+        header.extend(header::summary(s, ver >= Ver::R2007));
+    }
     // 2007 files are written by converters: nothing can be put back in them.
     let kept = (keep && ver != Ver::R2007).then(|| preserve::collect(&dec, &version, &offsets, &objs));
     Ok((objs, stats, version, header, kept))

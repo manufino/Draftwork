@@ -820,3 +820,44 @@ pub fn fieldlist(r: &Rec, typ: u16) -> Vec<u8> {
     }
     finish(o)
 }
+
+/// A record of data (XRECORD): strings, numbers and points of its pairs (AutoCAD
+/// 2000: the drawing properties).
+pub fn xrecord(r: &Rec) -> Vec<u8> {
+    let mut o = start(79, r.handle());
+    object_common(&mut o, r.owner(), &reactors(r));
+    let body = r.after("AcDbXrecord");
+    let mut data: Vec<u8> = vec![];
+    let mut cloning = 1i16;
+    for (code, v) in &body.pairs {
+        let c = *code;
+        match c {
+            280 => {
+                cloning = v.trim().parse().unwrap_or(1);
+                continue;
+            }
+            1..=9 | 300..=309 => {
+                let bytes: Vec<u8> = v.chars().map(|ch| if (ch as u32) < 256 { ch as u8 } else { b'?' }).collect();
+                data.extend((c as u16).to_le_bytes());
+                data.extend((bytes.len() as u16).to_le_bytes());
+                data.push(30); // code page: ANSI 1252
+                data.extend(bytes);
+            }
+            40..=59 => {
+                data.extend((c as u16).to_le_bytes());
+                data.extend(v.trim().parse::<f64>().unwrap_or(0.0).to_le_bytes());
+            }
+            90..=99 => {
+                data.extend((c as u16).to_le_bytes());
+                data.extend(v.trim().parse::<i32>().unwrap_or(0).to_le_bytes());
+            }
+            _ => {}
+        }
+    }
+    o.d.bl(data.len() as i32);
+    for b in data {
+        o.d.rc(b);
+    }
+    o.d.bs(cloning);
+    finish(o)
+}

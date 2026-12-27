@@ -200,11 +200,13 @@ pub fn header_vars(vars: &HashMap<String, Rec>, h: &HeaderHandles) -> Vec<u8> {
     w.bd(v.f("$CELTSCALE", 40, 1.0));
     w.t(&v.s("$MENU", 1));
     let (days, ms) = now();
-    for _ in 0..2 {
-        // TDUCREATE, TDUUPDATE
-        w.bl(days);
-        w.bl(ms);
-    }
+    // TDUCREATE (UTC; the drawing has its local time), TDUUPDATE.
+    let created = Some(v.f("$TDCREATE", 40, 0.0)).filter(|j| *j > 0.0).map(draftwork_core::fields::Moment::utc_julian);
+    let (cd, cms) = created.map_or((days, ms), |j| (j.floor() as i32, ((j - j.floor()) * 86_400_000.0).round() as i32));
+    w.bl(cd);
+    w.bl(cms);
+    w.bl(days);
+    w.bl(ms);
     if r2004() {
         for v in [0x4D30_3030, 0x1D00_0000, 0x3030_3030] {
             w.bl(v); // unknown, as AutoCAD 2004 writes them
