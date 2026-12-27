@@ -268,9 +268,11 @@ and automation.
    polylines, old or new kind) tied to the lines and following them as AutoCAD does,
    in DXF and DWG 2000 to 2018. Dimensions tied to objects inside blocks, also of
    nested inserts, following the inserts as AutoCAD does, in DXF and DWG 2000 to 2018.
-   Missing: associations in layouts, crossings of objects inside blocks, objects of a
-   block edited in place, and points that are not where their
-   dimension is (reported when the file is opened, lost when saving); the fields
+   Dimensions of the layouts tied to objects of their layout, active or not, following
+   them, in DXF and DWG 2000 to 2018 as AutoCAD writes them; points not where their
+   dimension is are kept as AutoCAD keeps them.
+   Missing: dimensions in paper space tied to objects of the model, crossings of
+   objects inside blocks, objects of a block edited in place; the fields
    Draftwork cannot
    work out (creation date, drawing properties, formulas: they keep their value).
    Oblique texts drawn slanted on screen and in PDF; multiline texts take the width

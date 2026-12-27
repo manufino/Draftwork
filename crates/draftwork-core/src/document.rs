@@ -522,6 +522,17 @@ impl Document {
         d.display_name = self.display_name.clone();
         if let Some(b) = self.block(block) {
             let ids: Vec<EntityId> = b.entities.iter().map(|e| d.add_keeping(e.clone())).collect();
+            // The objects its dimensions are tied to, named by their places in the block.
+            for (e, id) in b.entities.iter().zip(&ids) {
+                if let EntityKind::Dimension(dim) = &e.kind
+                    && dim.names_objects()
+                    && let Some(x) = d.entities.get_mut(id)
+                    && let EntityKind::Dimension(n) = &mut Arc::make_mut(x).kind
+                {
+                    (n.assoc, n.breaks) = (dim.assoc.clone(), dim.breaks.clone());
+                    n.map_objects(|p| ids.get(p.0 as usize).copied());
+                }
+            }
             // The groups of the layout, as groups of this document.
             d.groups = self
                 .layout_groups
@@ -551,9 +562,20 @@ impl Document {
             }
         }
         let mut b = self.block(block).cloned().unwrap_or_else(|| Block::new(block, Point2::ZERO));
-        b.entities = paper.entities.values().map(|e| (**e).clone()).collect();
-        // Its groups, by the places of their objects in the block.
+        // Its groups and the objects its dimensions are tied to, by their places in the
+        // block.
         let place: HashMap<EntityId, usize> = paper.entities.keys().enumerate().map(|(i, id)| (*id, i)).collect();
+        b.entities = paper
+            .entities
+            .values()
+            .map(|e| {
+                let mut e = (**e).clone();
+                if let EntityKind::Dimension(d) = &mut e.kind {
+                    d.map_objects(|id| place.get(&id).map(|i| EntityId(*i as u64)));
+                }
+                e
+            })
+            .collect();
         self.layout_groups.retain(|g| !g.block.eq_ignore_ascii_case(block));
         for g in &paper.groups {
             let members: Vec<usize> = g.members.iter().filter_map(|m| place.get(m).copied()).collect();

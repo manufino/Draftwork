@@ -185,7 +185,7 @@ pub fn read_bytes_with(bytes: &[u8], vertices: HashMap<String, Vec<PolyVertex>>)
     let mut kept = vec![];
     // The objects of the layouts: layout block and place, by handle.
     let mut in_layouts: HashMap<u64, (String, usize)> = HashMap::new();
-    if groups.iter().any(|(_, m)| !m.is_empty()) {
+    if groups.iter().any(|(_, m)| !m.is_empty()) || !assocs.is_empty() || !breaks.is_empty() {
         for l in &doc.layouts {
             for (i, e) in doc.block(&l.block).into_iter().flat_map(|b| b.entities.iter()).enumerate() {
                 if e.source != 0 {
@@ -219,19 +219,33 @@ pub fn read_bytes_with(bytes: &[u8], vertices: HashMap<String, Vec<PolyVertex>>)
     }
     doc.edit_groups(|list| *list = kept);
     doc.set_layout_groups(layout_groups);
+    // Dimensions of the layouts: tied to objects of their layout, named by their places
+    // in its block; checked in the layout, then stored by places.
+    let place_of = |h: &str| u64::from_str_radix(h.trim(), 16).ok().and_then(|h| in_layouts.get(&h)).cloned();
+    let mut in_paper: HashMap<String, Vec<(usize, usize, Vec<draftwork_core::DimRef>, Option<Vec<draftwork_core::DimBreak>>)>> = HashMap::new();
     for (dim, count, refs) in assocs {
         let of = |h: &str| report.group_members.get(h).copied().flatten();
+        // The object of a reference: by id in the model, by place in a layout.
+        let paper = if of(&dim).is_none() { place_of(&dim) } else { None };
+        let object = |h: &str| match &paper {
+            Some((block, _)) => place_of(h).filter(|p| p.0 == *block).map(|p| draftwork_core::EntityId(p.1 as u64)),
+            None => of(h),
+        };
+        let kind_of = |id: draftwork_core::EntityId| match &paper {
+            Some((block, _)) => doc.block(block).and_then(|b| b.entities.get(id.0 as usize)).map(|e| &e.kind),
+            None => doc.entity(id).map(|e| &e.kind),
+        };
         let found: Vec<draftwork_core::DimRef> = refs
             .into_iter()
             .filter_map(|(path, o, r)| {
                 let other = match o {
-                    Some(o) => Some(of(&o)?),
+                    Some(o) => Some(object(&o)?),
                     None => None,
                 };
-                let id = of(path.first()?)?;
+                let id = object(path.first()?)?;
                 // Inside the blocks of an insert: the place of each object in its block.
                 let mut indices = vec![];
-                let mut kind = &doc.entity(id)?.kind;
+                let mut kind = kind_of(id)?;
                 for h in &path[1..] {
                     let draftwork_core::EntityKind::Insert(ins) = kind else { return None };
                     let source = u64::from_str_radix(h, 16).ok()?;
@@ -243,6 +257,10 @@ pub fn read_bytes_with(bytes: &[u8], vertices: HashMap<String, Vec<PolyVertex>>)
                 Some(draftwork_core::DimRef { id, other, inner, ..r })
             })
             .collect();
+        if let Some((block, at)) = paper {
+            in_paper.entry(block).or_default().push((at, count, found, None));
+            continue;
+        }
         let refs = of(&dim).map(|id| doc.checked_references(id, found)).unwrap_or_default();
         if refs.len() < count {
             *report.unsupported.entry("DIMASSOC".into()).or_default() += 1;
@@ -253,23 +271,63 @@ pub fn read_bytes_with(bytes: &[u8], vertices: HashMap<String, Vec<PolyVertex>>)
     }
     for (dim, refs) in breaks {
         let of = |h: &str| report.group_members.get(h).copied().flatten();
-        let Some(id) = of(&dim).filter(|id| matches!(doc.entity(*id).map(|e| &e.kind), Some(EntityKind::Dimension(_)))) else {
-            *report.unsupported.entry("BREAKDATA".into()).or_default() += 1;
-            continue;
+        let is_dim = |id: draftwork_core::EntityId| matches!(doc.entity(id).map(|e| &e.kind), Some(EntityKind::Dimension(_)));
+        let paper = if of(&dim).is_none() { place_of(&dim) } else { None };
+        let object = |h: &str| match &paper {
+            Some((block, _)) => place_of(h).filter(|p| p.0 == *block).map(|p| draftwork_core::EntityId(p.1 as u64)),
+            None => of(h),
         };
         let found: Vec<draftwork_core::DimBreak> = refs
             .iter()
             .filter_map(|b| match b {
-                BreakRef::Object(h) => of(h).map(draftwork_core::DimBreak::Object),
+                BreakRef::Object(h) => object(h).map(draftwork_core::DimBreak::Object),
                 BreakRef::Manual(p, q) => Some(draftwork_core::DimBreak::Manual(*p, *q)),
             })
             .collect();
         if found.len() < refs.len() {
             *report.unsupported.entry("BREAKDATA".into()).or_default() += 1;
         }
+        if let Some((block, at)) = paper {
+            let list = in_paper.entry(block).or_default();
+            match list.iter_mut().find(|x| x.0 == at) {
+                Some(x) => x.3 = Some(found),
+                None => list.push((at, 0, vec![], Some(found))),
+            }
+            continue;
+        }
+        let Some(id) = of(&dim).filter(|id| is_dim(*id)) else {
+            *report.unsupported.entry("BREAKDATA".into()).or_default() += 1;
+            continue;
+        };
         if !found.is_empty() {
             doc.set_breaks(id, found);
         }
+    }
+    for (block, dims) in in_paper {
+        let paper = doc.extract_space(&block);
+        let ids: Vec<draftwork_core::EntityId> = paper.entities().map(|e| e.id).collect();
+        let Some(mut b) = doc.block(&block).cloned() else { continue };
+        for (at, count, found, breaks) in dims {
+            let (Some(&dim), Some(EntityKind::Dimension(d))) = (ids.get(at), b.entities.get_mut(at).map(|e| &mut e.kind)) else {
+                *report.unsupported.entry("DIMASSOC".into()).or_default() += 1;
+                continue;
+            };
+            let mut probe = d.clone();
+            probe.assoc = found;
+            probe.map_objects(|p| ids.get(p.0 as usize).copied());
+            let refs = paper.checked_references(dim, probe.assoc);
+            if refs.len() < count {
+                *report.unsupported.entry("DIMASSOC".into()).or_default() += 1;
+            }
+            d.assoc = refs;
+            d.breaks = breaks.unwrap_or_default();
+            // Back to places.
+            d.assoc.iter_mut().for_each(|r| {
+                r.id = draftwork_core::EntityId(ids.iter().position(|i| *i == r.id).unwrap_or(0) as u64);
+                r.other = r.other.and_then(|o| ids.iter().position(|i| *i == o)).map(|i| draftwork_core::EntityId(i as u64));
+            });
+        }
+        doc.insert_block(b);
     }
     report.entities = doc.entity_count();
     report.blocks = doc.blocks().filter(|b| !b.name.starts_with('*')).count();

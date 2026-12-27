@@ -91,3 +91,68 @@ fn autocad_file() {
     }
     println!("dropped {:?}", d.dropped);
 }
+
+/// Dimensions of two layouts (the active one and another) tied to objects of their
+/// layout: kept in DXF and DWG files, and they follow them.
+#[test]
+fn layouts() {
+    use draftwork_core::{Block, Layout};
+    let mut d = sample();
+    for (name, block, tab) in [("One", "*Paper_Space", 1), ("Two", "*Paper_Space4", 2)] {
+        d.layouts.push(Layout { name: name.into(), block: block.into(), paper_width: 420.0, paper_height: 297.0, tab_order: tab });
+        d.insert_block(Block::new(block, Point2::ZERO));
+        let mut paper = d.extract_space(block);
+        let y = 10.0 * tab as f64;
+        paper.add(Entity::new(Circle { center: p(200.0, y), radius: 5.0 }));
+        paper.add(Entity::new(Line::new(p(20.0, y), p(80.0, y))));
+        paper.create_dimension(DimGeom::Linear { p1: p(20.0, y), p2: p(80.0, y), line_point: p(50.0, y + 20.0), angle: 0.0, aligned: false });
+        d.merge_space(block, &paper);
+    }
+    // The objects named by their places in the layout blocks (a file adds the overall
+    // viewport before them).
+    let places = |d: &Document| -> Vec<(String, Vec<(u8, bool, i64)>)> {
+        let mut out: Vec<_> = d
+            .layouts
+            .iter()
+            .filter_map(|l| d.block(&l.block).map(|b| (l.name.clone(), b)))
+            .flat_map(|(name, b)| {
+                b.entities.iter().filter_map(move |e| match &e.kind {
+                    EntityKind::Dimension(x) => {
+                        let line = |i: u64| matches!(b.entities.get(i as usize).map(|e| &e.kind), Some(EntityKind::Line(_)));
+                        Some((name.clone(), x.assoc.iter().map(|r| (r.slot, line(r.id.0), r.kind.code())).collect()))
+                    }
+                    _ => None,
+                })
+            })
+            .collect();
+        out.sort();
+        out
+    };
+    let want = places(&d);
+    assert_eq!(want.iter().map(|(_, r)| r.iter().filter(|x| x.1).count()).collect::<Vec<_>>(), [2, 2]);
+    let check = |r: &Document, what: &str| {
+        assert_eq!(places(r), want, "{what}");
+        assert_eq!(refs(r), refs(&d), "{what}");
+        // The line of a layout moves and its dimension follows.
+        let l = r.layouts.iter().find(|l| l.name == "Two").unwrap();
+        let mut paper = r.extract_space(&l.block);
+        let line = paper.entities().find(|e| matches!(e.kind, EntityKind::Line(_))).unwrap().id;
+        paper.begin("MOVE");
+        paper.transform_entities(&[line], &Affine2::translation(p(0.0, 5.0)));
+        paper.commit();
+        let dim = paper.entities().find_map(|e| if let EntityKind::Dimension(x) = &e.kind { Some(x.clone()) } else { None }).unwrap();
+        assert!(dim.def_point2.approx_eq(p(20.0, 25.0), 1e-9), "{what} {:?}", dim.def_point2);
+    };
+    let (r, _) = draftwork_dxf::read_bytes(draftwork_dxf::write_string(&d).as_bytes()).unwrap();
+    check(&r, "dxf");
+    let dir = std::env::var_os("DRAFTWORK_OUT").map(Into::into).unwrap_or_else(std::env::temp_dir);
+    for v in [DwgVersion::R2000, DwgVersion::R2004, DwgVersion::R2010, DwgVersion::R2018] {
+        let path = dir.join(format!("draftwork_assoc_layouts_{v:?}.dwg"));
+        draftwork_dwg::write_native(&d, &path, v).unwrap();
+        let (r, _, _) = draftwork_dwg::read_file(&path).unwrap();
+        check(&r, &format!("{v:?}"));
+        if std::env::var_os("DRAFTWORK_OUT").is_none() {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}

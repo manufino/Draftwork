@@ -362,6 +362,37 @@ fn followed(r: &DimRef, before: &EntityKind, after: &EntityKind) -> Option<DimRe
     candidates(after).into_iter().find(|c| near(c.3, p)).map(|(kind, segment, param, _)| DimRef { kind, segment, param, ..*r })
 }
 
+impl Dimension {
+    /// True when it names objects: those it is tied to, those that break it.
+    pub fn names_objects(&self) -> bool {
+        !self.assoc.is_empty() || self.breaks.iter().any(|b| matches!(b, DimBreak::Object(_)))
+    }
+
+    /// The objects it names given by `f` (dropped where `f` gives none). In the blocks of
+    /// the layouts they are named by their places in the block.
+    pub fn map_objects(&mut self, f: impl Fn(EntityId) -> Option<EntityId>) {
+        self.assoc = self
+            .assoc
+            .iter()
+            .filter_map(|r| {
+                let other = match r.other {
+                    Some(o) => Some(f(o)?),
+                    None => None,
+                };
+                Some(DimRef { id: f(r.id)?, other, ..*r })
+            })
+            .collect();
+        self.breaks = self
+            .breaks
+            .iter()
+            .filter_map(|b| match b {
+                DimBreak::Object(o) => f(*o).map(DimBreak::Object),
+                m => Some(*m),
+            })
+            .collect();
+    }
+}
+
 impl Document {
     /// The object a reference names, where it is in the model: an object of the model
     /// or one inside the blocks of the insert `id`, placed where the insert shows it.
@@ -528,8 +559,10 @@ impl Document {
             .min_by(|p, q| p.distance(hint).total_cmp(&q.distance(hint)))
     }
 
-    /// Of the references read from a file, those that are where the points of the
-    /// dimension are: a wrong one would make it jump when the object changes.
+    /// Of the references read from a file, those that can be found on their objects.
+    /// One that is not where its point of the dimension is stays as it is: the point
+    /// goes to its object when the object changes, as with AutoCAD (it is kept in the
+    /// file as well).
     pub fn checked_references(&self, id: EntityId, refs: Vec<DimRef>) -> Vec<DimRef> {
         let Some(EntityKind::Dimension(d)) = self.entity(id).map(|e| &e.kind) else { return vec![] };
         let close = |a: Point2, b: Point2| a.distance(b) <= 1e-7 * (1.0 + a.x.abs().max(a.y.abs()));
@@ -543,10 +576,8 @@ impl Document {
         refs.sort_by_key(|r| r.slot);
         refs.into_iter()
             .filter(|r| match circle_of(d) {
-                Some((c, radius)) => {
-                    self.referenced(r.id, r.inner).and_then(|k| circle(&k)).is_some_and(|(c2, r2)| close(c, c2) && (radius - r2).abs() <= 1e-6 * (1.0 + radius))
-                }
-                None => slots(d).iter().find(|s| s.0 == r.slot).zip(self.reference_point(r)).is_some_and(|(s, p)| close(s.1, p)),
+                Some(_) => self.referenced(r.id, r.inner).and_then(|k| circle(&k)).is_some(),
+                None => slots(d).iter().any(|s| s.0 == r.slot) && self.reference_point(r).is_some(),
             })
             .collect()
     }
@@ -1023,8 +1054,10 @@ mod tests {
         let m = d.create_dimension(linear(p(30.0, 0.0), p(100.0, 0.0), p(0.0, -20.0), false));
         let cross = DimRef { slot: 0, id: a, other: Some(b), kind: PointRef::Intersection, segment: 0, param: 0.3, inner: None };
         let end = DimRef { slot: 1, id: a, other: None, kind: PointRef::End, segment: 0, param: 1.0, inner: None };
-        // One that is not where the point is does not pass.
-        assert_eq!(d.checked_references(m, vec![cross, DimRef { kind: PointRef::Start, ..end }]), [cross]);
+        // One that is not where the point is stays, one that cannot be found does not.
+        let start = DimRef { kind: PointRef::Start, ..end };
+        assert_eq!(d.checked_references(m, vec![cross, start]), [cross, start]);
+        assert_eq!(d.checked_references(m, vec![cross, DimRef { id: EntityId(9999), ..end }]), [cross]);
         assert_eq!(d.checked_references(m, vec![cross, end]), [cross, end]);
         d.set_references(m, vec![cross, end]);
         // The second line moves, then the first one.

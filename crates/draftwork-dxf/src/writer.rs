@@ -55,6 +55,8 @@ struct W {
     clockwise: std::collections::HashSet<EntityId>,
     /// Handles of the objects named in `group_of`.
     member_handles: std::collections::HashMap<EntityId, u64>,
+    /// The objects of the layouts, by the ids they are given here (see `plan_layouts`).
+    paper_entities: std::collections::HashMap<EntityId, Entity>,
     /// Groups of the objects of the layouts, by layout (place in `LayoutsOut::paper`)
     /// and place of the object in its layout block.
     layout_members: std::collections::HashMap<(usize, usize), Vec<u64>>,
@@ -100,7 +102,7 @@ impl W {
     }
 
     fn new() -> Self {
-        Self { sources: Default::default(), untouched: Default::default(), preserved: None, mleader_styles: vec![], style_handles: Default::default(), ltype_handles: Default::default(), block_handles: Default::default(), z: 0.0, z11: false, out: String::with_capacity(1 << 20), handle: 0x20, paper: false, tables: vec![], image_defs: vec![], image_reactors: vec![], mline_styles: vec![], layer_handles: Default::default(), group_of: Default::default(), dim_dicts: Default::default(), clockwise: Default::default(), member_handles: Default::default(), layout_members: Default::default(), layout_places: None, pending_member: None, layout_member_handles: Default::default(), block_member: None, block_member_handles: Default::default(), fields_out: vec![], field_ids: Default::default(), vertices: None, dxf_kept: None }
+        Self { sources: Default::default(), untouched: Default::default(), preserved: None, mleader_styles: vec![], style_handles: Default::default(), ltype_handles: Default::default(), block_handles: Default::default(), z: 0.0, z11: false, out: String::with_capacity(1 << 20), handle: 0x20, paper: false, tables: vec![], image_defs: vec![], image_reactors: vec![], mline_styles: vec![], layer_handles: Default::default(), group_of: Default::default(), dim_dicts: Default::default(), clockwise: Default::default(), member_handles: Default::default(), paper_entities: Default::default(), layout_members: Default::default(), layout_places: None, pending_member: None, layout_member_handles: Default::default(), block_member: None, block_member_handles: Default::default(), fields_out: vec![], field_ids: Default::default(), vertices: None, dxf_kept: None }
     }
 
     fn next_handle(&mut self) -> u64 {
@@ -178,6 +180,83 @@ struct LayoutsOut {
     paper: Vec<PaperOut>,
 }
 
+/// Associative dimensions: their extension dictionary holds a DIMASSOC that names the
+/// objects (and is their reactor). Their breaks (DIMBREAK) are a BREAKDATA in the same
+/// dictionary, a reactor of the objects that make them.
+fn plan_dims<'a>(w: &mut W, doc: &Document, entities: impl Iterator<Item = &'a Entity>) -> Vec<DimDict> {
+    let mut assocs: Vec<DimDict> = vec![];
+    for e in entities {
+        if let EntityKind::Dimension(d) = &e.kind {
+            let refs: Vec<DimRef> = d.assoc.iter().copied().filter(|r| entity_of(w, doc, r.id).is_some() && r.other.is_none_or(|o| entity_of(w, doc, o).is_some())).collect();
+            let breaks: Vec<DimBreak> = d.breaks.iter().copied().filter(|b| !matches!(b, DimBreak::Object(o) if entity_of(w, doc, *o).is_none())).collect();
+            if refs.is_empty() && breaks.is_empty() {
+                continue;
+            }
+            let dict = w.next_handle();
+            w.dim_dicts.insert(e.id, dict);
+            let breakdata = (!breaks.is_empty()).then(|| w.next_handle());
+            if let Some(h) = breakdata {
+                for b in &breaks {
+                    if let DimBreak::Object(o) = b {
+                        let list = w.group_of.entry(*o).or_default();
+                        if !list.contains(&h) {
+                            list.push(h);
+                        }
+                    }
+                }
+            }
+            let assoc = (!refs.is_empty()).then(|| w.next_handle());
+            if let Some(assoc) = assoc {
+                let mut ids: Vec<EntityId> = refs.iter().flat_map(|r| [Some(r.id), r.other]).flatten().chain([e.id]).collect();
+                ids.sort();
+                ids.dedup();
+                for id in ids {
+                    w.group_of.entry(id).or_default().push(assoc);
+                }
+            }
+            let clockwise = refs.iter().find(|r| r.segment > 0).and_then(|r| match &*referenced_of(w, doc, r.id, r.inner)? {
+                EntityKind::Polyline(p) => p.vertices.get(r.segment as usize - 1).map(|v| v.bulge < 0.0),
+                _ => None,
+            });
+            let refs = if d.dim_type == DimensionType::ArcLength && d.arc_partial && clockwise == Some(true) {
+                w.clockwise.insert(e.id);
+                refs.into_iter().map(|r| DimRef { slot: if r.slot < 2 { 1 - r.slot } else { r.slot }, ..r }).collect()
+            } else {
+                refs
+            };
+            assocs.push(DimDict { dim: e.id, dict, assoc: assoc.map(|h| (h, refs)), breaks: breakdata.map(|h| (h, breaks)) });
+        }
+    }
+    assocs
+}
+
+/// The first id given to the objects of the layouts when written.
+const PAPER_IDS: u64 = 1 << 60;
+
+/// An object of the model or of a layout being written.
+fn entity_of<'a>(w: &'a W, doc: &'a Document, id: EntityId) -> Option<&'a Entity> {
+    if id.0 >= PAPER_IDS { w.paper_entities.get(&id) } else { doc.entity(id) }
+}
+
+/// The object a reference names, inside the blocks of an insert where it is there.
+fn referenced_of<'a>(w: &'a W, doc: &'a Document, id: EntityId, inner: Option<draftwork_core::BlockPath>) -> Option<std::borrow::Cow<'a, EntityKind>> {
+    if id.0 < PAPER_IDS {
+        return doc.referenced(id, inner);
+    }
+    let mut kind = &w.paper_entities.get(&id)?.kind;
+    let Some(path) = inner else { return Some(std::borrow::Cow::Borrowed(kind)) };
+    let mut t = draftwork_geom::Affine2::IDENTITY;
+    for &i in path.indices() {
+        let EntityKind::Insert(ins) = kind else { return None };
+        let b = doc.block(&ins.block)?;
+        t = ins.transform(b.base, 0, 0).then(&t);
+        kind = &b.entities.get(i as usize)?.kind;
+    }
+    let mut k = kind.clone();
+    k.transform(&t);
+    Some(std::borrow::Cow::Owned(k))
+}
+
 /// Assigns block names and handles to the layouts. A drawing without layouts gets
 /// an empty "Layout1", as AutoCAD expects at least one paper space layout.
 fn plan_layouts(w: &mut W, doc: &Document) -> LayoutsOut {
@@ -215,6 +294,19 @@ fn plan_layouts(w: &mut W, doc: &Document) -> LayoutsOut {
                 let overall = Viewport { center: c, width: pw, height: ph, view_center: c, view_height: ph, id: 1, ..Default::default() };
                 entities.insert(0, Entity::new(overall));
                 places.insert(0, None);
+            }
+            // Ids of their own for the objects, and the dimensions tied to them name them
+            // so (in the layout block they are named by their places).
+            let ids: Vec<EntityId> = (0..entities.len()).map(|k| EntityId(PAPER_IDS + ((i as u64) << 32) + k as u64)).collect();
+            let id_of = |place: EntityId| places.iter().position(|p| *p == Some(place.0 as usize)).map(|k| ids[k]);
+            for (e, id) in entities.iter_mut().zip(&ids) {
+                e.id = *id;
+                if let EntityKind::Dimension(d) = &mut e.kind
+                    && d.names_objects()
+                {
+                    d.map_objects(id_of);
+                }
+                w.paper_entities.insert(*id, e.clone());
             }
             PaperOut { layout, block, record, handle: w.next_handle(), active: is_active, entities, places }
         })
@@ -670,6 +762,11 @@ fn write(doc: &Document, mut w: W) -> W {
     w.pair(0, "ENDSEC");
     write_tables(&mut w, doc, &block_records, &layouts);
 
+    // The dimensions of the layouts tied to their objects (the layouts not active are
+    // written in the blocks).
+    let paper_ents: Vec<Entity> = layouts.paper.iter().flat_map(|l| l.entities.iter().cloned()).collect();
+    let mut assocs = plan_dims(&mut w, doc, paper_ents.iter());
+
     // BLOCKS: model space, every paper space (only the active one is empty here:
     // its entities go to the ENTITIES section), then the user blocks.
     w.pair(0, "SECTION");
@@ -704,59 +801,10 @@ fn write(doc: &Document, mut w: W) -> W {
             groups.push((g, h));
         }
     }
-    // Associative dimensions: their extension dictionary holds a DIMASSOC that names
-    // the objects (and is their reactor).
-    // Their breaks (DIMBREAK) are a BREAKDATA in the same dictionary, a reactor of the
-    // objects that make them.
-    let mut assocs: Vec<DimDict> = vec![];
-    for e in doc.entities() {
-        if let EntityKind::Dimension(d) = &e.kind {
-            let refs: Vec<DimRef> = d.assoc.iter().copied().filter(|r| doc.entity(r.id).is_some() && r.other.is_none_or(|o| doc.entity(o).is_some())).collect();
-            let breaks: Vec<DimBreak> = d.breaks.iter().copied().filter(|b| !matches!(b, DimBreak::Object(o) if doc.entity(*o).is_none())).collect();
-            if refs.is_empty() && breaks.is_empty() {
-                continue;
-            }
-            let dict = w.next_handle();
-            w.dim_dicts.insert(e.id, dict);
-            let breakdata = (!breaks.is_empty()).then(|| w.next_handle());
-            if let Some(h) = breakdata {
-                for b in &breaks {
-                    if let DimBreak::Object(o) = b {
-                        let list = w.group_of.entry(*o).or_default();
-                        if !list.contains(&h) {
-                            list.push(h);
-                        }
-                    }
-                }
-            }
-            let assoc = (!refs.is_empty()).then(|| w.next_handle());
-            if let Some(assoc) = assoc {
-                let mut ids: Vec<EntityId> = refs.iter().flat_map(|r| [Some(r.id), r.other]).flatten().chain([e.id]).collect();
-                ids.sort();
-                ids.dedup();
-                for id in ids {
-                    w.group_of.entry(id).or_default().push(assoc);
-                }
-            }
-            let clockwise = refs.iter().find(|r| r.segment > 0).and_then(|r| match &*doc.referenced(r.id, r.inner)? {
-                EntityKind::Polyline(p) => p.vertices.get(r.segment as usize - 1).map(|v| v.bulge < 0.0),
-                _ => None,
-            });
-            let refs = if d.dim_type == DimensionType::ArcLength && d.arc_partial && clockwise == Some(true) {
-                w.clockwise.insert(e.id);
-                refs.into_iter().map(|r| DimRef { slot: if r.slot < 2 { 1 - r.slot } else { r.slot }, ..r }).collect()
-            } else {
-                refs
-            };
-            assocs.push(DimDict { dim: e.id, dict, assoc: assoc.map(|h| (h, refs)), breaks: breakdata.map(|h| (h, breaks)) });
-        }
-    }
+    assocs.extend(plan_dims(&mut w, doc, doc.entities()));
     for e in doc.entities() {
         write_entity(&mut w, e, hd::MODEL_RECORD);
     }
-    w.group_of.clear();
-    w.dim_dicts.clear();
-    w.clockwise.clear();
     // Paper space of the active layout.
     if let Some((p, l)) = layouts.paper.iter().enumerate().find(|(_, l)| l.active) {
         w.paper = true;
@@ -768,6 +816,9 @@ fn write(doc: &Document, mut w: W) -> W {
         w.layout_places = None;
         w.paper = false;
     }
+    w.group_of.clear();
+    w.dim_dicts.clear();
+    w.clockwise.clear();
     w.pair(0, "ENDSEC");
 
     // OBJECTS
@@ -1363,7 +1414,7 @@ fn object_path(w: &W, doc: &Document, r: &DimRef) -> Vec<u64> {
     let Some(&first) = w.member_handles.get(&r.id) else { return vec![] };
     let mut out = vec![first];
     let Some(path) = r.inner else { return out };
-    let Some(mut kind) = doc.entity(r.id).map(|e| &e.kind) else { return vec![] };
+    let Some(mut kind) = entity_of(w, doc, r.id).map(|e| &e.kind) else { return vec![] };
     for &i in path.indices() {
         let EntityKind::Insert(ins) = kind else { return vec![] };
         let (Some(b), Some(h)) = (doc.block(&ins.block), w.block_member_handles.get(&(ins.block.clone(), i as usize))) else { return vec![] };
@@ -1470,17 +1521,18 @@ fn entity_head(w: &mut W, kind: &str, e: &Entity, owner: u64) -> u64 {
         w.fields_out.push((dict, h, code.to_string()));
     }
     // The first record of the entity is the member (attributes and texts follow).
+    let mut reacting = vec![];
     if let Some(groups) = w.group_of.remove(&e.id) {
         w.member_handles.insert(e.id, h);
-        w.pair(102, "{ACAD_REACTORS");
-        for g in groups {
-            w.h(330, g);
-        }
-        w.pair(102, "}");
-    } else if let Some((at, groups)) = layout_member {
+        reacting.extend(groups);
+    }
+    if let Some((at, groups)) = layout_member {
         w.layout_member_handles.insert(at, h);
+        reacting.extend(groups);
+    }
+    if !reacting.is_empty() {
         w.pair(102, "{ACAD_REACTORS");
-        for g in groups {
+        for g in reacting {
             w.h(330, g);
         }
         w.pair(102, "}");
