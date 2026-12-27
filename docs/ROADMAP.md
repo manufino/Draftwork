@@ -249,7 +249,7 @@ and automation.
    saving elsewhere; their contents are never written. IMAGEATTACH (PNG, JPEG, BMP,
    TIFF: corner, width, rotation; path relative to the drawing). Missing: the palette,
    clipping (XCLIP), the state of their layers in the saved file; PDFATTACH (underlays).
-4. **Dimensions and annotations** 🚧: done DIMORDINATE, QDIM (continuous, baseline,
+4. **Dimensions and annotations** ✅: done DIMORDINATE, QDIM (continuous, baseline,
    ordinate), DIMEDIT, DIMTEDIT, DIMSPACE, DIMCENTER, CENTERMARK and CENTERLINE (as
    lines, not linked to the objects); all the definition points kept in DXF and DWG;
    dimensions drawn again when scaled, mirrored and stretched; associative dimensions
