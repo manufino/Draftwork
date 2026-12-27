@@ -272,10 +272,10 @@ and automation.
    block edited in place, and points that are not where their
    dimension is (reported when the file is opened, lost when saving); the FIELD
    command, fields in DWG files, fields of attributes, the fields Draftwork cannot
-   work out (creation date, drawing properties, formulas: they keep their value);
-   the fonts of exploded multiline texts (AutoCAD makes a text style for each).
+   work out (creation date, drawing properties, formulas: they keep their value).
    Oblique texts drawn slanted on screen and in PDF; multiline texts take the width
-   and obliquing of their style, as AutoCAD.
+   and obliquing of their style, as AutoCAD; their texts in other fonts exploded with
+   the MtXpl_ text styles AutoCAD makes.
    Stacked fractions of multiline texts (over a bar, diagonal, tolerance) and their
    formatting (heights, colors, fonts, widths, tracking, obliquing, underline,
    overline, strikethrough), laid out as AutoCAD lays them out, also when exploded;

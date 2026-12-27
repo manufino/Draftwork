@@ -19,6 +19,9 @@ pub struct Format {
     pub color: Option<Color>,
     /// Font file (`timesbd.ttf`, `romans.shx`); `None`: that of the text style.
     pub font: Option<String>,
+    /// The font as the text names it: a family of Windows (`Times New Roman`) or a
+    /// font file (`romans.shx`).
+    pub face: Option<String>,
     pub width: f64,
     /// Obliquing angle in degrees.
     pub oblique: f64,
@@ -30,7 +33,7 @@ pub struct Format {
 
 impl Format {
     fn new(height: f64) -> Self {
-        Format { height, color: None, font: None, width: 1.0, oblique: 0.0, tracking: 1.0, underline: false, overline: false, strike: false }
+        Format { height, color: None, font: None, face: None, width: 1.0, oblique: 0.0, tracking: 1.0, underline: false, overline: false, strike: false }
     }
 }
 
@@ -222,6 +225,7 @@ pub fn parse_from(value: &str, base: Format) -> Vec<Line> {
                                 } else {
                                     Some(font_file(family, bold, italic))
                                 };
+                                f.face = (!family.is_empty()).then(|| family.to_string());
                             }
                             'F' => {
                                 let file = a.split('|').next().unwrap_or("").trim().to_lowercase();
@@ -232,6 +236,7 @@ pub fn parse_from(value: &str, base: Format) -> Vec<Line> {
                                 } else {
                                     Some(format!("{file}.shx"))
                                 };
+                                f.face = f.font.clone();
                             }
                             // Other codes with an argument (\A \p \N...): not laid out.
                             _ => {}
@@ -335,6 +340,8 @@ pub struct Piece {
     pub text: Text,
     pub h_frac: f64,
     pub font: Font,
+    /// The font as the text names it and its file (see [`Format::face`]).
+    pub face: Option<(String, String)>,
     pub color: Option<Color>,
     pub underline: bool,
     pub overline: bool,
@@ -419,6 +426,47 @@ impl Document {
             Some(st) => (if st.width_factor > 0.0 { st.width_factor } else { 1.0 }, st.oblique),
             None => (1.0, 0.0),
         }
+    }
+
+    /// The text styles of the pieces of a multiline text exploded, as AutoCAD gives
+    /// them, and the styles to add for that. A piece in a font other than that of
+    /// the style takes a style `MtXpl_<font>` (the name cut to 20 characters, then
+    /// `_1`, `_2`... when the name is taken by another font file); the other pieces
+    /// keep the style of the piece before them (AutoCAD does not go back).
+    pub fn explode_styles(&self, m: &MText, l: &Layout) -> (Vec<String>, Vec<crate::style::TextStyle>) {
+        let norm = |f: &str| {
+            let f = f.trim().to_lowercase();
+            let f = f.rsplit(['\\', '/']).next().unwrap_or(&f).to_string();
+            if f.contains('.') { f } else { format!("{f}.shx") }
+        };
+        let style_file = self.text_styles.get(&m.style).map(|s| norm(&s.font)).unwrap_or_default();
+        let mut added: Vec<crate::style::TextStyle> = vec![];
+        let mut current = m.style.clone();
+        let mut names = vec![];
+        for p in &l.pieces {
+            if let Some((face, file)) = &p.face {
+                let regular = if face.contains('.') { norm(face) } else { font_file(face, false, false) };
+                if regular != style_file {
+                    let file = norm(file);
+                    let base: String = format!("MtXpl_{}", face.replace([' ', '.'], "_")).chars().take(20).collect();
+                    let mut k = 0;
+                    current = loop {
+                        let name = if k == 0 { base.clone() } else { format!("{base}_{k}") };
+                        let taken = added.iter().find(|s| s.name.eq_ignore_ascii_case(&name)).or_else(|| self.text_styles.get(&name));
+                        match taken.map(|s| norm(&s.font)) {
+                            Some(f) if f == file => break name,
+                            Some(_) => k += 1,
+                            None => {
+                                added.push(crate::style::TextStyle { name: name.clone(), font: file.clone(), ..crate::style::TextStyle::standard() });
+                                break name;
+                            }
+                        }
+                    };
+                }
+            }
+            names.push(current.clone());
+        }
+        (names, added)
     }
 
     /// Layout of a multiline text whose formatting changes along it (`None` for the
@@ -579,7 +627,8 @@ impl Document {
                 t.style = m.style.clone();
                 t.width_factor = f.width;
                 t.oblique = f.oblique.to_radians();
-                out.pieces.push(Piece { text: t, h_frac: frac, font, color: f.color, underline: f.underline, overline: f.overline, strike: f.strike });
+                let face = f.face.clone().zip(f.font.clone());
+                out.pieces.push(Piece { text: t, h_frac: frac, font, face, color: f.color, underline: f.underline, overline: f.overline, strike: f.strike });
             }
             let place = |v: Vec<([(f64, f64); 2], Option<Color>)>| v.into_iter().map(|([p, q], c)| ([at(p.0 + shift, top + b + p.1), at(q.0 + shift, top + b + q.1)], c)).collect::<Vec<_>>();
             out.lines.extend(place(l.lines));
@@ -711,6 +760,32 @@ mod tests {
         let mut items = vec![];
         doc.draw_items(&crate::entity::Entity::new(MText::new(Point2::ZERO, 10.0, "Abc")), 0.01, &mut items);
         assert!(items.iter().any(|i| matches!(i.prim, crate::render::Prim::Text { width_factor, oblique, .. } if width_factor == 1.5 && oblique == 20f64.to_radians())));
+    }
+
+    /// The styles of the texts of exploded multiline texts, as AutoCAD 2022 makes
+    /// them (style OB with arial.ttf).
+    #[test]
+    fn explode_styles_as_autocad() {
+        let mut doc = Document::new();
+        doc.text_styles.insert(crate::style::TextStyle { name: "OB".into(), ..crate::style::TextStyle::standard() });
+        let mut run = |v: &str| {
+            let m = MText { style: "OB".into(), ..MText::new(Point2::ZERO, 10.0, v) };
+            let l = doc.mtext_layout(&m).unwrap();
+            let (names, added) = doc.explode_styles(&m, &l);
+            for s in added {
+                doc.text_styles.insert(s);
+            }
+            l.pieces.iter().zip(names).map(|(p, n)| format!("{}:{n}", p.text.value)).collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(run(r"A{\fTimes New Roman|b1|i0|c0|p18;B}C"), "A:OB B:MtXpl_Times_New_Roma C:MtXpl_Times_New_Roma");
+        assert_eq!(
+            run(r"{\fTimes New Roman|b0|i0|c0|p18;A}{\fTimes New Roman|b1|i0|c0|p18;B}{\fCourier New|b0|i0|c0|p18;C}\PD"),
+            "A:MtXpl_Times_New_Roma_1 B:MtXpl_Times_New_Roma C:MtXpl_Courier_New D:MtXpl_Courier_New"
+        );
+        assert_eq!(run(r"{\Ftxt;A}{\Fromans.shx;B}{\fArial|b1|i0|c0|p34;C}D"), "A:MtXpl_txt_shx B:MtXpl_romans_shx C:MtXpl_romans_shx D:MtXpl_romans_shx");
+        let font = |n: &str| doc.text_styles.get(n).unwrap().font.clone();
+        assert_eq!((font("MtXpl_Times_New_Roma"), font("MtXpl_Times_New_Roma_1"), font("MtXpl_Courier_New")), ("timesbd.ttf".into(), "times.ttf".into(), "cour.ttf".into()));
+        assert_eq!((font("MtXpl_txt_shx"), font("MtXpl_romans_shx")), ("txt.shx".into(), "romans.shx".into()));
     }
 
     /// Lines wrapped in the width as AutoCAD wraps them (Arial, height 10).

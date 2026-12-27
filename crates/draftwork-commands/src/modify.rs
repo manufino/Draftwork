@@ -483,8 +483,11 @@ pub fn explode_entity(doc: &Document, e: &Entity) -> Option<Vec<Entity>> {
             // explodes them.
             if let Some(l) = doc.mtext_layout(m) {
                 let mut out = vec![];
-                for p in l.pieces {
+                // Texts in other fonts take styles of their own, as AutoCAD.
+                let (styles, _) = doc.explode_styles(m, &l);
+                for (p, style) in l.pieces.into_iter().zip(styles) {
                     let mut t = p.text;
+                    t.style = style;
                     // Lines of the text as codes of a text (AutoCAD).
                     for (on, code) in [(p.strike, "%%K"), (p.overline, "%%O"), (p.underline, "%%U")] {
                         if on {
@@ -564,6 +567,15 @@ impl ExplodeCmd {
         let mut n = 0;
         for id in &self.ids {
             let Some(e) = ctx.doc.entity(*id).cloned() else { continue };
+            // The styles AutoCAD makes for the fonts of a multiline text.
+            if let EntityKind::MText(m) = &e.kind {
+                let added = ctx.doc.mtext_layout(m).map(|l| ctx.doc.explode_styles(m, &l).1).unwrap_or_default();
+                if !added.is_empty() {
+                    ctx.doc.edit_tables(|d| added.into_iter().for_each(|s| {
+                        d.text_styles.insert(s);
+                    }));
+                }
+            }
             match explode_entity(ctx.doc, &e) {
                 Some(parts) => {
                     ctx.doc.erase(*id);
