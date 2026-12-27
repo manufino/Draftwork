@@ -2371,11 +2371,12 @@ impl<'a> Decoder<'a> {
             "DIMASSOC" => {
                 let dim = o.href()?;
                 let flags = o.d.bl()?;
-                o.d.b()?; // trans-space
+                let trans = o.d.b()?; // tied to the model from a layout
                 o.d.rc()?; // rotated type
                 obj.s(100, "AcDbDimAssoc".into());
                 obj.push(330, V::H(dim));
                 obj.i(90, flags as i64);
+                obj.i(70, trans as i64);
                 for slot in 0..4 {
                     // A reference read badly ends the object, it does not lose it.
                     if flags >> slot & 1 != 0 && !self.point_ref(o, obj).unwrap_or(false) {

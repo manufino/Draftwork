@@ -74,6 +74,9 @@ pub struct DimRef {
     pub inner: Option<BlockPath>,
     /// The same for `other`.
     pub other_inner: Option<BlockPath>,
+    /// A dimension of a layout tied to objects of the model: the viewport of the layout
+    /// they are seen through (`id` and `other` are objects of the model).
+    pub viewport: Option<EntityId>,
 }
 
 /// Where an object inside the blocks of an insert is: its place among the objects of
@@ -377,6 +380,10 @@ impl Dimension {
             .assoc
             .iter()
             .filter_map(|r| {
+                // Through a viewport: the objects are of the model.
+                if let Some(v) = r.viewport {
+                    return Some(DimRef { viewport: Some(f(v)?), ..*r });
+                }
                 let other = match r.other {
                     Some(o) => Some(f(o)?),
                     None => None,
@@ -459,7 +466,7 @@ impl Document {
                 .objects_at(p, tol)
                 .into_iter()
                 .find(|o| circle(&o.2).is_some_and(|(k, r)| near(k, c) && (r - radius).abs() <= tol))
-                .map(|(id, inner, _)| DimRef { slot: 1, id, other: None, kind: PointRef::Center, segment: 0, param: 0.0, inner, other_inner: None })
+                .map(|(id, inner, _)| DimRef { slot: 1, id, other: None, kind: PointRef::Center, segment: 0, param: 0.0, inner, other_inner: None, viewport: None })
                 .into_iter()
                 .collect();
         }
@@ -484,7 +491,7 @@ impl Document {
                 for (id, inner, k) in self.objects_at(p, tolerance(p)) {
                     for (kind, segment, param, q) in candidates(&k) {
                         if near(p, q) && best.is_none_or(|b| rank(kind) < b.0) {
-                            best = Some((rank(kind), DimRef { slot, id, other: None, kind, segment, param, inner, other_inner: None }));
+                            best = Some((rank(kind), DimRef { slot, id, other: None, kind, segment, param, inner, other_inner: None, viewport: None }));
                         }
                     }
                 }
@@ -514,11 +521,11 @@ impl Document {
             } else {
                 (PointRef::Near, t)
             };
-            DimRef { slot, id, other: None, kind, segment: arc.segment, param, inner, other_inner: None }
+            DimRef { slot, id, other: None, kind, segment: arc.segment, param, inner, other_inner: None, viewport: None }
         };
         // The center has the angle where the arc starts counter-clockwise.
         let param = normalize_angle(arc.start.min(arc.start + arc.sweep));
-        vec![end(0, d.def_point2, a1), end(1, d.def_point3, a2), DimRef { slot: 2, id, other: None, kind: PointRef::Center, segment: arc.segment, param, inner, other_inner: None }]
+        vec![end(0, d.def_point2, a1), end(1, d.def_point3, a2), DimRef { slot: 2, id, other: None, kind: PointRef::Center, segment: arc.segment, param, inner, other_inner: None, viewport: None }]
     }
 
     /// The references of the angle between two lines: the ends of the lines (or straight
@@ -528,7 +535,7 @@ impl Document {
         for (slot, p, q) in [(0, d.def_point2, d.def_point3), (2, d.def_point4, d.definition_point)] {
             let found = self.objects_at(p, tolerance(p)).into_iter().find_map(|(id, inner, k)| {
                 straights(&k).into_iter().find_map(|(segment, a, b)| {
-                    let r = |slot: u8, kind: PointRef| DimRef { slot, id, other: None, kind, segment, param: if kind == PointRef::End { 1.0 } else { 0.0 }, inner, other_inner: None };
+                    let r = |slot: u8, kind: PointRef| DimRef { slot, id, other: None, kind, segment, param: if kind == PointRef::End { 1.0 } else { 0.0 }, inner, other_inner: None, viewport: None };
                     if near(p, a) && near(q, b) {
                         Some([r(slot, PointRef::Start), r(slot + 1, PointRef::End)])
                     } else if near(p, b) && near(q, a) {
@@ -545,11 +552,18 @@ impl Document {
 
     /// Where a reference is now.
     fn reference_point(&self, r: &DimRef) -> Option<Point2> {
-        let k = &*self.referenced(r.id, r.inner)?;
+        reference_point_by(r, &|id, inner| self.referenced(id, inner))
+    }
+}
+
+/// Where a reference is now, its objects given by `kind`.
+fn reference_point_by<'a>(r: &DimRef, kind: &dyn Fn(EntityId, Option<BlockPath>) -> Option<Cow<'a, EntityKind>>) -> Option<Point2> {
+    {
+        let k = &*kind(r.id, r.inner)?;
         if !matches!(r.kind, PointRef::Intersection | PointRef::Apparent) {
             return locate(k, r);
         }
-        let o = &*self.referenced(r.other?, r.other_inner)?;
+        let o = &*kind(r.other?, r.other_inner)?;
         // The straight lines they are on, or the curves; the meeting nearest to the point.
         if let (EntityKind::Line(a), EntityKind::Line(b)) = (k, o) {
             return draftwork_geom::intersect::line_line(a.start, a.end, b.start, b.end).map(|x| x.0);
@@ -560,7 +574,9 @@ impl Document {
             .flat_map(|x| b.iter().flat_map(move |y| draftwork_geom::intersect::intersect(x, y, 1e-9)))
             .min_by(|p, q| p.distance(hint).total_cmp(&q.distance(hint)))
     }
+}
 
+impl Document {
     /// Of the references read from a file, those that can be found on their objects.
     /// One that is not where its point of the dimension is stays as it is: the point
     /// goes to its object when the object changes, as with AutoCAD (it is kept in the
@@ -587,7 +603,12 @@ impl Document {
     /// `d` with its points where its references are now. `own`: the dimension itself
     /// was edited, so its line stays where it is.
     fn follow(&self, d: &Dimension, own: bool) -> Dimension {
-        let at = |slot: u8| d.assoc.iter().find(|r| r.slot == slot).and_then(|r| self.reference_point(r));
+        self.follow_by(d, own, &|id, inner| self.referenced(id, inner))
+    }
+
+    /// The same, the objects given by `kind`.
+    fn follow_by<'a>(&self, d: &Dimension, own: bool, kind: &dyn Fn(EntityId, Option<BlockPath>) -> Option<Cow<'a, EntityKind>>) -> Dimension {
+        let at = |slot: u8| d.assoc.iter().find(|r| r.slot == slot).and_then(|r| reference_point_by(r, kind));
         let mut n = d.clone();
         match d.dim_type {
             DimensionType::Linear | DimensionType::Aligned => {
@@ -612,7 +633,7 @@ impl Document {
                 }
             }
             DimensionType::Radius | DimensionType::Diameter => {
-                let found = d.assoc.iter().find_map(|r| circle(&*self.referenced(r.id, r.inner)?));
+                let found = d.assoc.iter().find_map(|r| circle(&*kind(r.id, r.inner)?));
                 if let (Some((c0, r0)), Some((c, r))) = (circle_of(d), found) {
                     let dir = (d.def_point2 - c0).normalize();
                     let dir = if dir.length() == 0.0 { Vec2::X } else { dir };
@@ -644,7 +665,7 @@ impl Document {
                 }
             }
             DimensionType::JoggedRadius => {
-                let found = d.assoc.iter().find_map(|r| circle(&*self.referenced(r.id, r.inner)?));
+                let found = d.assoc.iter().find_map(|r| circle(&*kind(r.id, r.inner)?));
                 if let (Some((c0, _)), Some((c, r))) = (circle_of(d), found) {
                     let dir = (d.def_point2 - c0).normalize();
                     let dir = if dir.length() == 0.0 { Vec2::X } else { dir };
@@ -710,7 +731,7 @@ impl Document {
         }
         let dims: Vec<EntityId> = self
             .entities()
-            .filter(|e| matches!(&e.kind, EntityKind::Dimension(d) if !d.assoc.is_empty() && (before.contains_key(&e.id) || d.assoc.iter().any(|r| before.contains_key(&r.id) || r.other.is_some_and(|o| before.contains_key(&o))))))
+            .filter(|e| matches!(&e.kind, EntityKind::Dimension(d) if !d.assoc.is_empty() && d.assoc.iter().all(|r| r.viewport.is_none()) && (before.contains_key(&e.id) || d.assoc.iter().any(|r| before.contains_key(&r.id) || r.other.is_some_and(|o| before.contains_key(&o))))))
             .map(|e| e.id)
             .collect();
         for id in dims {
@@ -756,6 +777,60 @@ impl Document {
             .collect();
         for id in broken {
             self.regenerate_dimension(id);
+        }
+        self.follow_in_layouts(&|id| before.contains_key(&id));
+    }
+
+    /// The dimensions of the layouts tied to objects of the model through a viewport
+    /// follow them, where the viewport shows them, when `changed` holds for one of
+    /// them.
+    pub(crate) fn follow_in_layouts(&mut self, changed: &dyn Fn(EntityId) -> bool) {
+        if self.extracted {
+            return;
+        }
+        let mut updates: Vec<(String, usize, Dimension)> = vec![];
+        for l in &self.layouts {
+            let Some(b) = self.block(&l.block) else { continue };
+            for (i, e) in b.entities.iter().enumerate() {
+                let EntityKind::Dimension(d) = &e.kind else { continue };
+                let Some(v) = d.assoc.iter().find_map(|r| r.viewport) else { continue };
+                if !d.assoc.iter().any(|r| changed(r.id) || r.other.is_some_and(changed)) {
+                    continue;
+                }
+                let Some(EntityKind::Viewport(vp)) = b.entities.get(v.0 as usize).map(|e| &e.kind) else { continue };
+                let t = vp.model_to_paper();
+                let seen = |id: EntityId, inner: Option<BlockPath>| {
+                    let mut k = self.referenced(id, inner)?.into_owned();
+                    k.transform(&t);
+                    Some(Cow::Owned(k))
+                };
+                let n = self.follow_by(d, false, &seen);
+                let moved = [(n.def_point2, d.def_point2), (n.def_point3, d.def_point3), (n.def_point4, d.def_point4), (n.definition_point, d.definition_point)]
+                    .iter()
+                    .any(|(a, b)| !near(*a, *b));
+                if moved {
+                    updates.push((l.block.clone(), i, n));
+                }
+            }
+        }
+        if updates.is_empty() {
+            return;
+        }
+        let built: Vec<(String, usize, Dimension)> = updates.into_iter().filter_map(|(b, i, d)| Some((b, i, self.rebuilt_dimension(&d)?))).collect();
+        let store = |doc: &mut Document| {
+            for (name, i, d) in built {
+                let Some(mut b) = doc.block(&name).cloned() else { continue };
+                if let Some(e) = b.entities.get_mut(i) {
+                    e.kind = EntityKind::Dimension(d);
+                    e.touched = true;
+                }
+                doc.insert_block(b);
+            }
+        };
+        if self.tx.is_some() {
+            self.edit_tables(store);
+        } else {
+            store(self);
         }
     }
 
@@ -1112,8 +1187,8 @@ mod tests {
         let a = d.add(Entity::new(Line::new(p(0.0, 0.0), p(100.0, 0.0))));
         let b = d.add(Entity::new(Line::new(p(30.0, -10.0), p(30.0, 10.0))));
         let m = d.create_dimension(linear(p(30.0, 0.0), p(100.0, 0.0), p(0.0, -20.0), false));
-        let cross = DimRef { slot: 0, id: a, other: Some(b), kind: PointRef::Intersection, segment: 0, param: 0.3, inner: None, other_inner: None };
-        let end = DimRef { slot: 1, id: a, other: None, kind: PointRef::End, segment: 0, param: 1.0, inner: None, other_inner: None };
+        let cross = DimRef { slot: 0, id: a, other: Some(b), kind: PointRef::Intersection, segment: 0, param: 0.3, inner: None, other_inner: None, viewport: None };
+        let end = DimRef { slot: 1, id: a, other: None, kind: PointRef::End, segment: 0, param: 1.0, inner: None, other_inner: None, viewport: None };
         // One that is not where the point is stays, one that cannot be found does not.
         let start = DimRef { kind: PointRef::Start, ..end };
         assert_eq!(d.checked_references(m, vec![cross, start]), [cross, start]);

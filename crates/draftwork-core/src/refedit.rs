@@ -213,7 +213,7 @@ mod tests {
         d.insert_block(b);
         let ins = d.add(Entity::new(Insert::new("B", p(100.0, 0.0))));
         let linear = |a: Point2, b: Point2| DimGeom::Linear { p1: a, p2: b, line_point: p(0.0, -30.0), angle: 0.0, aligned: false };
-        let tie = |slot: u8, i: u32, kind: PointRef| DimRef { slot, id: ins, other: None, kind, segment: 0, param: if kind == PointRef::End { 1.0 } else { 0.0 }, inner: BlockPath::new(&[i]), other_inner: None };
+        let tie = |slot: u8, i: u32, kind: PointRef| DimRef { slot, id: ins, other: None, kind, segment: 0, param: if kind == PointRef::End { 1.0 } else { 0.0 }, inner: BlockPath::new(&[i]), other_inner: None, viewport: None };
         let first = d.create_dimension(linear(p(100.0, 0.0), p(110.0, 0.0)));
         d.set_references(first, vec![tie(0, 0, PointRef::Start), tie(1, 0, PointRef::End)]);
         let second = d.create_dimension(linear(p(100.0, 5.0), p(120.0, 5.0)));

@@ -1729,31 +1729,35 @@ impl Document {
     /// (after grip editing or a dimension style change). Returns false if unsupported.
     pub fn regenerate_dimension(&mut self, id: EntityId) -> bool {
         let Some(EntityKind::Dimension(d)) = self.entity(id).map(|e| e.kind.clone()) else { return false };
-        let Some(built) = self.build_dimension(&d) else { return false };
+        let Some(x) = self.rebuilt_dimension(&d) else { return false };
+        self.modify(id, |e| e.kind = EntityKind::Dimension(x))
+    }
+
+    /// `d` drawn again: in a new block, with its measurement and text point.
+    pub(crate) fn rebuilt_dimension(&mut self, d: &Dimension) -> Option<Dimension> {
+        let built = self.build_dimension(d)?;
         // Always a new block: the old one may be shared by a copy, and an undo needs it.
         let name = self.next_dim_block_name();
         let mut block = Block::new(&name, Point2::ZERO);
         block.entities = built.entities;
         self.insert_block(block);
         // The dimension line moved with its text (DIMTMOVE 0): its point there.
-        let line = match (built.line_point, geom_of(&d)) {
+        let line = match (built.line_point, geom_of(d)) {
             (Some(lp), Some(DimGeom::Linear { angle, .. })) => {
                 let n = Vec2::from_angle(angle).perp();
                 Some(d.definition_point + n * (lp - d.definition_point).dot(n))
             }
             _ => None,
         };
-        self.modify(id, |e| {
-            if let EntityKind::Dimension(x) = &mut e.kind {
-                x.block = name.clone();
-                x.measurement = built.measurement;
-                x.text_mid_point = built.text_point;
-                x.block_transform = draftwork_geom::Affine2::IDENTITY;
-                if let Some(p) = line {
-                    x.definition_point = p;
-                }
-            }
-        })
+        let mut x = d.clone();
+        x.block = name;
+        x.measurement = built.measurement;
+        x.text_mid_point = built.text_point;
+        x.block_transform = draftwork_geom::Affine2::IDENTITY;
+        if let Some(p) = line {
+            x.definition_point = p;
+        }
+        Some(x)
     }
 }
 

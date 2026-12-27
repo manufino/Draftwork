@@ -275,7 +275,10 @@ and automation.
    and DWG 2000 to 2018 as AutoCAD writes them. Objects of a block edited in place
    (REFEDIT) or in the block editor: the dimensions tied to them follow them, and
    those of erased objects are no longer tied.
-   Missing: dimensions in paper space tied to objects of the model; the fields
+   Dimensions of the layouts tied to objects of the model through a viewport,
+   following them and the viewport, in DXF and DWG 2000 to 2018 as AutoCAD writes
+   them.
+   Missing: the fields
    Draftwork cannot
    work out (creation date, drawing properties, formulas: they keep their value).
    Oblique texts drawn slanted on screen and in PDF; multiline texts take the width

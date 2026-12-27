@@ -222,6 +222,9 @@ pub struct Document {
     /// Objects of the opened file that Draftwork does not keep (type → count):
     /// saving over the file removes them from it.
     pub dropped: std::collections::BTreeMap<String, usize>,
+    /// A layout or a block as a document of its own (see [`Document::extract_space`]):
+    /// the objects of the model are not in it.
+    pub(crate) extracted: bool,
 }
 
 impl Default for Document {
@@ -270,6 +273,7 @@ impl Document {
             preserved: None,
             dxf_kept: None,
             dropped: Default::default(),
+            extracted: false,
         }
     }
 
@@ -349,6 +353,7 @@ impl Document {
             preserved: None,
             dxf_kept: None,
             dropped: Default::default(),
+            extracted: self.extracted,
         }
     }
 
@@ -511,6 +516,7 @@ impl Document {
     /// edit a layout with the normal commands; see [`Document::merge_space`].
     pub fn extract_space(&self, block: &str) -> Document {
         let mut d = Document::new();
+        d.extracted = true;
         d.header = self.header.clone();
         d.layers = self.layers.clone();
         d.linetypes = self.linetypes.clone();
@@ -584,6 +590,8 @@ impl Document {
             }
         }
         self.blocks.insert(block.to_uppercase(), Arc::new(b));
+        // Its dimensions tied to the model follow its viewports.
+        self.follow_in_layouts(&|_| true);
         self.recompute_bboxes();
         let modified = self.modified;
         self.touch();

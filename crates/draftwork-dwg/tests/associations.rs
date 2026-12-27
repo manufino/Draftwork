@@ -55,8 +55,8 @@ fn every_version() {
     };
     let cross = d.add(Entity::new(Line::new(p(70.0, -10.0), p(70.0, 10.0))));
     let id = d.create_dimension(DimGeom::Linear { p1: p(70.0, 0.0), p2: p(100.0, 0.0), line_point: p(0.0, -60.0), angle: 0.0, aligned: false });
-    let r = draftwork_core::DimRef { slot: 0, id: line, other: Some(cross), kind: draftwork_core::PointRef::Intersection, segment: 0, param: 0.7, inner: None, other_inner: None };
-    let near = draftwork_core::DimRef { slot: 1, id: line, other: None, kind: draftwork_core::PointRef::Near, segment: 0, param: 1.0, inner: None, other_inner: None };
+    let r = draftwork_core::DimRef { slot: 0, id: line, other: Some(cross), kind: draftwork_core::PointRef::Intersection, segment: 0, param: 0.7, inner: None, other_inner: None, viewport: None };
+    let near = draftwork_core::DimRef { slot: 1, id: line, other: None, kind: draftwork_core::PointRef::Near, segment: 0, param: 1.0, inner: None, other_inner: None, viewport: None };
     assert_ne!(line, pl);
     d.set_references(id, vec![r, near]);
     let dir = std::env::var_os("DRAFTWORK_OUT").map(Into::into).unwrap_or_else(std::env::temp_dir);
@@ -171,7 +171,7 @@ fn crossings_inside_blocks() {
     let line = d.add(Entity::new(Line::new(p(30.0, 270.0), p(30.0, 330.0))));
     let id = d.create_dimension(DimGeom::Linear { p1: p(60.0, 300.0), p2: p(30.0, 300.0), line_point: p(45.0, 260.0), angle: 0.0, aligned: false });
     let at = |i: u32| BlockPath::new(&[i]);
-    let cross = |slot: u8, id: EntityId, inner: Option<BlockPath>, other_inner: Option<BlockPath>| DimRef { slot, id, other: Some(ins), kind: PointRef::Intersection, segment: 0, param: 0.5, inner, other_inner };
+    let cross = |slot: u8, id: EntityId, inner: Option<BlockPath>, other_inner: Option<BlockPath>| DimRef { slot, id, other: Some(ins), kind: PointRef::Intersection, segment: 0, param: 0.5, inner, other_inner, viewport: None };
     d.set_references(id, vec![cross(0, ins, at(0), at(1)), cross(1, line, None, at(0))]);
     let crossings = |d: &Document| -> Vec<(u8, Option<BlockPath>, Option<BlockPath>, bool)> {
         d.entities()
@@ -199,6 +199,69 @@ fn crossings_inside_blocks() {
     let dir = std::env::var_os("DRAFTWORK_OUT").map(Into::into).unwrap_or_else(std::env::temp_dir);
     for v in [DwgVersion::R2000, DwgVersion::R2004, DwgVersion::R2010, DwgVersion::R2018] {
         let path = dir.join(format!("draftwork_assoc_crossings_{v:?}.dwg"));
+        draftwork_dwg::write_native(&d, &path, v).unwrap();
+        let (r, _, _) = draftwork_dwg::read_file(&path).unwrap();
+        check(r, &format!("{v:?}"));
+        if std::env::var_os("DRAFTWORK_OUT").is_none() {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+/// A dimension of a layout tied to a line of the model through a viewport at half
+/// scale: kept in DXF and DWG files, it follows the line and the viewport.
+#[test]
+fn layout_to_model() {
+    use draftwork_core::entity::Viewport;
+    use draftwork_core::{Block, DimRef, EntityId, Layout, PointRef};
+    let mut d = Document::new();
+    let line = d.add(Entity::new(Line::new(p(0.0, 0.0), p(100.0, 0.0))));
+    d.layouts.push(Layout { name: "One".into(), block: "*Paper_Space".into(), paper_width: 420.0, paper_height: 297.0, tab_order: 1 });
+    d.insert_block(Block::new("*Paper_Space", Point2::ZERO));
+    let mut paper = d.extract_space("*Paper_Space");
+    let vp = Viewport { center: p(110.0, 60.0), width: 200.0, height: 100.0, view_center: p(50.0, 0.0), view_height: 200.0, id: 2, ..Default::default() };
+    paper.add(Entity::new(vp));
+    paper.create_dimension(DimGeom::Linear { p1: p(85.0, 60.0), p2: p(135.0, 60.0), line_point: p(110.0, 80.0), angle: 0.0, aligned: false });
+    d.merge_space("*Paper_Space", &paper);
+    // Tied by hand: the viewport is the first object of the layout.
+    let mut b = d.block("*Paper_Space").unwrap().clone();
+    let EntityKind::Dimension(x) = &mut b.entities[1].kind else { panic!() };
+    let tie = |slot: u8, kind: PointRef| DimRef { slot, id: line, other: None, kind, segment: 0, param: (slot as f64), inner: None, other_inner: None, viewport: Some(EntityId(0)) };
+    x.assoc = vec![tie(0, PointRef::Start), tie(1, PointRef::End)];
+    d.insert_block(b);
+    let dim = |d: &Document| {
+        let b = d.block("*Paper_Space").unwrap();
+        b.entities.iter().find_map(|e| if let EntityKind::Dimension(x) = &e.kind { Some(x.clone()) } else { None }).unwrap()
+    };
+    let check = |mut r: Document, what: &str| {
+        let x = dim(&r);
+        assert_eq!(x.assoc.iter().map(|r| (r.slot, r.viewport.is_some(), r.kind.code())).collect::<Vec<_>>(), [(0, true, 13), (1, true, 1)], "{what}");
+        // The line moves in the model: the dimension follows it on the paper.
+        let line = r.entities().find(|e| matches!(e.kind, EntityKind::Line(_))).unwrap().id;
+        r.begin("MOVE");
+        r.transform_entities(&[line], &Affine2::translation(p(0.0, 20.0)));
+        r.commit();
+        let x = dim(&r);
+        assert!(x.def_point2.approx_eq(p(85.0, 70.0), 1e-9) && x.def_point3.approx_eq(p(135.0, 70.0), 1e-9), "{what} {:?}", x.def_point2);
+        // Undone with the move.
+        r.undo();
+        assert!(dim(&r).def_point2.approx_eq(p(85.0, 60.0), 1e-9), "{what}");
+        // The view of the viewport is panned: the dimension follows it.
+        let mut paper = r.extract_space("*Paper_Space");
+        let v = paper.entities().find(|e| matches!(&e.kind, EntityKind::Viewport(v) if v.id != 1)).unwrap().id;
+        paper.modify(v, |e| {
+            if let EntityKind::Viewport(v) = &mut e.kind {
+                v.view_center = p(40.0, 0.0);
+            }
+        });
+        r.merge_space("*Paper_Space", &paper);
+        assert!(dim(&r).def_point2.approx_eq(p(90.0, 60.0), 1e-9), "{what} {:?}", dim(&r).def_point2);
+    };
+    let (r, _) = draftwork_dxf::read_bytes(draftwork_dxf::write_string(&d).as_bytes()).unwrap();
+    check(r, "dxf");
+    let dir = std::env::var_os("DRAFTWORK_OUT").map(Into::into).unwrap_or_else(std::env::temp_dir);
+    for v in [DwgVersion::R2000, DwgVersion::R2004, DwgVersion::R2010, DwgVersion::R2018] {
+        let path = dir.join(format!("draftwork_assoc_layout_model_{v:?}.dwg"));
         draftwork_dwg::write_native(&d, &path, v).unwrap();
         let (r, _, _) = draftwork_dwg::read_file(&path).unwrap();
         check(r, &format!("{v:?}"));

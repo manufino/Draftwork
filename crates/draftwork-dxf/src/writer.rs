@@ -207,7 +207,7 @@ fn plan_dims<'a>(w: &mut W, doc: &Document, entities: impl Iterator<Item = &'a E
             }
             let assoc = (!refs.is_empty()).then(|| w.next_handle());
             if let Some(assoc) = assoc {
-                let mut ids: Vec<EntityId> = refs.iter().flat_map(|r| [Some(r.id), r.other]).flatten().chain([e.id]).collect();
+                let mut ids: Vec<EntityId> = refs.iter().flat_map(|r| [Some(r.id), r.other, r.viewport]).flatten().chain([e.id]).collect();
                 ids.sort();
                 ids.dedup();
                 for id in ids {
@@ -962,7 +962,8 @@ fn write(doc: &Document, mut w: W) -> W {
         w.h(330, dim);
         let refs: Vec<DimRef> = (0..4u8).filter_map(|s| refs.iter().find(|r| r.slot == s).copied()).filter(|r| !object_path(&w, doc, r).is_empty() && other_path(&w, doc, r).is_none_or(|p| !p.is_empty())).collect();
         w.pair(90, refs.iter().fold(0, |f, r| f | 1 << r.slot));
-        w.pair(70, 0);
+        // Tied to the model from a layout.
+        w.pair(70, refs.iter().any(|r| r.viewport.is_some()) as i32);
         w.pair(71, 0);
         for r in refs {
             w.pair(1, "AcDbOsnapPointRef");
@@ -1414,7 +1415,14 @@ fn write_tables(w: &mut W, doc: &Document, block_records: &[(String, u64)], layo
 /// its blocks, the nested inserts and the object (none if one was not written).
 fn object_path(w: &W, doc: &Document, r: &DimRef) -> Vec<u64> {
     let Some(&first) = w.member_handles.get(&r.id) else { return vec![] };
-    let mut out = vec![first];
+    // An object of the model seen through a viewport of a layout: the viewport first.
+    let mut out = match r.viewport {
+        Some(v) => match w.member_handles.get(&v) {
+            Some(h) => vec![*h, first],
+            None => return vec![],
+        },
+        None => vec![first],
+    };
     let Some(path) = r.inner else { return out };
     let Some(mut kind) = entity_of(w, doc, r.id).map(|e| &e.kind) else { return vec![] };
     for &i in path.indices() {
@@ -1496,6 +1504,8 @@ fn entity_head(w: &mut W, kind: &str, e: &Entity, owner: u64) -> u64 {
     w.h(5, h);
     // An object of a layout in groups: the first record written for it.
     let layout_member = w.pending_member.take();
+    // The objects of the blocks are named by their places, not by their ids.
+    let in_block = w.block_member.is_some();
     // An object of the model named by a field.
     if !w.paper && w.block_member.is_none() && w.field_ids.contains(&e.id) {
         w.member_handles.insert(e.id, h);
@@ -1509,11 +1519,11 @@ fn entity_head(w: &mut W, kind: &str, e: &Entity, owner: u64) -> u64 {
     if e.source != 0 {
         let first = *w.sources.entry(e.source).or_insert(h) == h;
         // In a group or tied to objects: what names them is written anew.
-        if first && (!e.touched || w.only_moved(e)) && !w.group_of.contains_key(&e.id) && !w.dim_dicts.contains_key(&e.id) && layout_member.is_none() && field.is_none() && !attribute_fields {
+        if first && (!e.touched || w.only_moved(e)) && (in_block || !w.group_of.contains_key(&e.id) && !w.dim_dicts.contains_key(&e.id)) && layout_member.is_none() && field.is_none() && !attribute_fields {
             w.untouched.insert(h);
         }
     }
-    if let Some(dict) = w.dim_dicts.remove(&e.id) {
+    if let Some(dict) = if in_block { None } else { w.dim_dicts.remove(&e.id) } {
         w.member_handles.insert(e.id, h);
         w.pair(102, "{ACAD_XDICTIONARY");
         w.h(360, dict);
@@ -1529,7 +1539,7 @@ fn entity_head(w: &mut W, kind: &str, e: &Entity, owner: u64) -> u64 {
     }
     // The first record of the entity is the member (attributes and texts follow).
     let mut reacting = vec![];
-    if let Some(groups) = w.group_of.remove(&e.id) {
+    if let Some(groups) = if in_block { None } else { w.group_of.remove(&e.id) } {
         w.member_handles.insert(e.id, h);
         reacting.extend(groups);
     }
