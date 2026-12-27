@@ -55,6 +55,7 @@ fn written_dwg_reads_back() {
 /// Every drawing of the local test folder `dxf_dwg/` (not versioned) survives a
 /// round trip through the native writer. Nothing happens when the folder is missing.
 #[test]
+#[ignore = "slow: the local drawings; cargo test -- --ignored"]
 fn local_samples_round_trip() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dxf_dwg");
     let Ok(entries) = std::fs::read_dir(&dir) else {

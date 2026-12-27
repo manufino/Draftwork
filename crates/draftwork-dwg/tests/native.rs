@@ -6,6 +6,7 @@
 use std::path::Path;
 
 #[test]
+#[ignore = "slow: the local drawings; cargo test -- --ignored"]
 fn native_reader_decodes_local_samples() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dxf_dwg");
     let Ok(entries) = std::fs::read_dir(&dir) else {
