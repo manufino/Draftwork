@@ -69,6 +69,8 @@ pub enum Request {
     BlockEditorSave,
     /// Leave the block editor, saving the block when true (BCLOSE).
     BlockEditorClose(bool),
+    /// Open the Field window (FIELD), with the object picked for it.
+    FieldDialog(Option<EntityId>),
 }
 
 /// Area chosen in the PLOT command.

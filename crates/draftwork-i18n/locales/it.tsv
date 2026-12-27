@@ -1895,3 +1895,25 @@ str	Text placement when moved	Posizione del testo spostato
 str	Beside the dimension line	Accanto alla linea di quota
 str	Over dimension line, with leader	Sopra la linea di quota, con direttrice
 str	Over dimension line, without leader	Sopra la linea di quota, senza direttrice
+str	Choose the field in the window, or select an object for it	Scegliere il campo nella finestra, o selezionare un oggetto per il campo
+str	Not a field.	Non è un campo.
+str	Field	Campo
+str	Field names:	Nomi campo:
+str	Date format:	Formato data:
+str	Examples:	Esempi:
+str	Filename only	Solo nome file
+str	Path only	Solo percorso
+str	Path and filename	Percorso e nome file
+str	Display file extension	Visualizza estensione file
+str	(none)	(nessuno)
+str	Property:	Proprietà:
+str	Format:	Formato:
+str	Preview:	Anteprima:
+str	Field expression:	Espressione campo:
+str	OK	OK
+str	Uppercase	Maiuscolo
+str	Lowercase	Minuscolo
+str	First capital	Prima lettera maiuscola
+str	Title case	Iniziali maiuscole
+str	FIELD: a text with a field (date, file name, property of an object...)	FIELD: un testo con un campo (data, nome file, proprietà di un oggetto...)
+str	Creates a multiline text with a field (date, file name, property of an object...)	Crea un testo multilinea con un campo (data, nome file, proprietà di un oggetto...)

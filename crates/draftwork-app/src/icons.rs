@@ -364,6 +364,11 @@ pub fn paint(painter: &Painter, rect: Rect, name: &str, dark: bool) {
             p.circle((0.6, 0.6), 0.2, BLUE);
             p.line((0.75, 0.75), (0.95, 0.95), BLUE);
         }
+        "field" => {
+            // A field: a text on the grey of the fields.
+            p.fill_rect((0.1, 0.28), (0.9, 0.72), DIM);
+            p.text((0.5, 0.5), "#", 0.5, BLUE);
+        }
         "scaletext" | "textedit" => {
             p.text((0.32, 0.55), "A", if name == "scaletext" { 0.4 } else { 0.6 }, FG);
             if name == "scaletext" {

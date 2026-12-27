@@ -1664,3 +1664,25 @@ str	Text placement when moved	Położenie przesuniętego tekstu
 str	Beside the dimension line	Obok linii wymiarowej
 str	Over dimension line, with leader	Nad linią wymiarową, z odnośnikiem
 str	Over dimension line, without leader	Nad linią wymiarową, bez odnośnika
+str	Choose the field in the window, or select an object for it	Wybierz pole w oknie lub wskaż dla niego obiekt
+str	Not a field.	To nie jest pole.
+str	Field	Pole
+str	Field names:	Nazwy pól:
+str	Date format:	Format daty:
+str	Examples:	Przykłady:
+str	Filename only	Tylko nazwa pliku
+str	Path only	Tylko ścieżka
+str	Path and filename	Ścieżka i nazwa pliku
+str	Display file extension	Pokaż rozszerzenie pliku
+str	(none)	(brak)
+str	Property:	Właściwość:
+str	Format:	Format:
+str	Preview:	Podgląd:
+str	Field expression:	Wyrażenie pola:
+str	OK	OK
+str	Uppercase	Wielkie litery
+str	Lowercase	Małe litery
+str	First capital	Pierwsza litera wielka
+str	Title case	Pierwsze litery wyrazów wielkie
+str	FIELD: a text with a field (date, file name, property of an object...)	FIELD: tekst z polem (data, nazwa pliku, właściwość obiektu...)
+str	Creates a multiline text with a field (date, file name, property of an object...)	Tworzy tekst wielowierszowy z polem (data, nazwa pliku, właściwość obiektu...)

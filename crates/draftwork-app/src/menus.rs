@@ -92,6 +92,7 @@ pub fn command_icon(name: &str) -> &'static str {
         "ARRAYPOLAR" => "arraypolar",
         "BREAK" | "BREAKATPOINT" => "break",
         "MTEXT" => "mtext",
+        "FIELD" => "field",
         "TEXT" => "text",
         "MATCHPROP" => "matchprop",
         "DIST" => "dist",

@@ -61,6 +61,8 @@ pub struct DraftworkApp {
     pub show_point_style: bool,
     /// The Drawing Units window (UNITS).
     pub show_units: bool,
+    /// The Field window of the FIELD command.
+    pub field: Option<crate::fielddlg::FieldDialog>,
     pub show_insert: bool,
     pub block_palette: crate::blockpal::BlockPalette,
     /// Quick select dialog (open) and the last settings used.
@@ -237,6 +239,7 @@ impl DraftworkApp {
             show_dimstyle: false,
             show_point_style: false,
             show_units: false,
+            field: None,
             show_insert: false,
             block_palette: Default::default(),
             quick_select: None,
@@ -622,6 +625,7 @@ impl DraftworkApp {
                 Request::AttributeEditor(id) => self.att_edit = crate::attedit::AttEdit::open(self, id),
                 Request::PointStyle => self.show_point_style = true,
                 Request::Units => self.show_units = true,
+                Request::FieldDialog(object) => crate::fielddlg::request(self, object),
                 Request::RunScript(path) => self.start_script(path),
                 Request::Delay(ms) => self.script_pause = Some(std::time::Instant::now() + std::time::Duration::from_millis(ms)),
                 Request::QuickSelect => self.quick_select = Some(self.last_quick_select.clone().unwrap_or_default()),
@@ -1009,6 +1013,7 @@ impl eframe::App for DraftworkApp {
         crate::tabledlg::show(self, &ctx);
         crate::pointstyle::show(self, &ctx);
         crate::unitsdlg::show(self, &ctx);
+        crate::fielddlg::show(self, &ctx);
         crate::attedit::show(self, &ctx);
         crate::textedit::show(self, &ctx);
         crate::tabs::show_recovery(self, &ctx);

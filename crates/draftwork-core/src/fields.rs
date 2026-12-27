@@ -237,8 +237,8 @@ fn field(doc: &Document, code: &str, ctx: &FieldContext) -> Option<String> {
             "date" => Some(date(ctx.now, format, ctx.system_locale)),
             "savedate" => ctx.saved.map(|m| date(m, format, ctx.system_locale)),
             "filename" => ctx.file.as_deref().map(|p| file_name(p, format)),
-            "login" => Some(ctx.login.clone()),
-            "ctab" => Some(ctx.layout.clone()),
+            "login" => Some(case(&ctx.login, digit_after(format, "%tc"))),
+            "ctab" => Some(case(&ctx.layout, digit_after(format, "%tc"))),
             _ => None,
         };
     }
@@ -284,7 +284,7 @@ fn object_property(doc: &Document, id: EntityId, prop: &str, format: &str) -> Op
             EntityKind::Arc(a) => Some(len(a.radius * draftwork_geom::normalize_angle(a.end_angle - a.start_angle))),
             _ => None,
         },
-        "layer" => Some(e.layer.clone()),
+        "layer" => Some(case(&e.layer, digit_after(format, "%tc"))),
         _ => None,
     }
 }
@@ -329,7 +329,7 @@ fn file_name(p: &Path, format: &str) -> String {
     let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let ext = p.extension().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let code = |key: &str| format.find(key).and_then(|i| format[i + key.len()..].chars().next()).and_then(|c| c.to_digit(10));
+    let code = |key: &str| digit_after(format, key);
     let sep = std::path::MAIN_SEPARATOR;
     let text = match code("%fn") {
         Some(1) => folder,
@@ -341,6 +341,28 @@ fn file_name(p: &Path, format: &str) -> String {
         _ => full,
     };
     case(&text, code("%tc"))
+}
+
+/// The digit after a code of a format (`%tc1`: 1).
+fn digit_after(format: &str, key: &str) -> Option<u32> {
+    format.find(key).and_then(|i| format[i + key.len()..].chars().next()).and_then(|c| c.to_digit(10))
+}
+
+/// The properties of an object a field can show.
+pub fn object_properties(doc: &Document, id: EntityId) -> Vec<&'static str> {
+    ["Area", "Length", "Radius", "Diameter", "Circumference", "ArcLength", "Layer"].into_iter().filter(|p| object_property(doc, id, p, "").is_some()).collect()
+}
+
+/// The code of a field of the drawing (`Date`, `SaveDate`, `Filename`, `Login`,
+/// `ctab`) with a format, as AutoCAD writes it.
+pub fn variable_code(name: &str, format: &str) -> String {
+    if format.is_empty() { format!("%<\\AcVar {name}>%") } else { format!("%<\\AcVar {name} \\f \"{format}\">%") }
+}
+
+/// The code of a field of a property of an object with a format.
+pub fn object_code(id: EntityId, prop: &str, format: &str) -> String {
+    let object = format!("%<\\AcObjProp Object(%<\\_ObjId {}>%).{prop}", id.0);
+    if format.is_empty() { format!("{object}>%") } else { format!("{object} \\f \"{format}\">%") }
 }
 
 /// Text in a case: 1 upper, 2 lower, 3 first letter, 4 each word.
@@ -595,6 +617,14 @@ mod tests {
         assert_eq!(ev(&doc, r"%<\AcVar Author>%"), None);
         assert_eq!(ev(&doc, r"%<\AcExpr (1+2)>%"), None);
         assert_eq!(ev(&doc, &format!(r"%<\AcObjProp Object(%<\_ObjId {}>%).Area>%", l.0 + 100)), None);
+        // The codes the FIELD command writes.
+        assert_eq!(variable_code("Date", "dd/MM/yyyy"), r#"%<\AcVar Date \f "dd/MM/yyyy">%"#);
+        assert_eq!(variable_code("Login", ""), r"%<\AcVar Login>%");
+        assert_eq!(ev(&doc, &variable_code("Login", "%tc1")).unwrap(), "KING");
+        assert_eq!(object_code(c, "Area", "%lu2%pr2"), area[2..]);
+        assert_eq!(object_code(l, "Length", ""), len[2..]);
+        assert_eq!(object_properties(&doc, c), ["Area", "Radius", "Diameter", "Circumference", "Layer"]);
+        assert_eq!(object_properties(&doc, l), ["Length", "Layer"]);
     }
 
     /// Field codes as AutoCAD keeps them in its FIELD objects.

@@ -1664,3 +1664,25 @@ str	Text placement when moved	Taşınan metnin konumu
 str	Beside the dimension line	Ölçü çizgisinin yanında
 str	Over dimension line, with leader	Ölçü çizgisinin üstünde, kılavuzlu
 str	Over dimension line, without leader	Ölçü çizgisinin üstünde, kılavuzsuz
+str	Choose the field in the window, or select an object for it	Alanı pencerede seçin veya onun için bir nesne seçin
+str	Not a field.	Bir alan değil.
+str	Field	Alan
+str	Field names:	Alan adları:
+str	Date format:	Tarih biçimi:
+str	Examples:	Örnekler:
+str	Filename only	Yalnızca dosya adı
+str	Path only	Yalnızca yol
+str	Path and filename	Yol ve dosya adı
+str	Display file extension	Dosya uzantısını göster
+str	(none)	(yok)
+str	Property:	Özellik:
+str	Format:	Biçim:
+str	Preview:	Önizleme:
+str	Field expression:	Alan ifadesi:
+str	OK	Tamam
+str	Uppercase	Büyük harf
+str	Lowercase	Küçük harf
+str	First capital	İlk harf büyük
+str	Title case	Sözcük başları büyük
+str	FIELD: a text with a field (date, file name, property of an object...)	FIELD: alan içeren bir metin (tarih, dosya adı, nesne özelliği...)
+str	Creates a multiline text with a field (date, file name, property of an object...)	Alan içeren çok satırlı bir metin oluşturur (tarih, dosya adı, nesne özelliği...)

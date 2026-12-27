@@ -1664,3 +1664,25 @@ str	Text placement when moved	移動した文字の配置
 str	Beside the dimension line	寸法線の横に
 str	Over dimension line, with leader	寸法線の上、引出線あり
 str	Over dimension line, without leader	寸法線の上、引出線なし
+str	Choose the field in the window, or select an object for it	ウィンドウでフィールドを選択するか、オブジェクトを選択してください
+str	Not a field.	フィールドではありません。
+str	Field	フィールド
+str	Field names:	フィールド名:
+str	Date format:	日付の形式:
+str	Examples:	例:
+str	Filename only	ファイル名のみ
+str	Path only	パスのみ
+str	Path and filename	パスとファイル名
+str	Display file extension	ファイル拡張子を表示
+str	(none)	(なし)
+str	Property:	プロパティ:
+str	Format:	形式:
+str	Preview:	プレビュー:
+str	Field expression:	フィールド式:
+str	OK	OK
+str	Uppercase	大文字
+str	Lowercase	小文字
+str	First capital	先頭のみ大文字
+str	Title case	単語の先頭を大文字
+str	FIELD: a text with a field (date, file name, property of an object...)	FIELD: フィールド付きの文字 (日付、ファイル名、オブジェクトのプロパティ...)
+str	Creates a multiline text with a field (date, file name, property of an object...)	フィールド付きのマルチテキストを作成します (日付、ファイル名、オブジェクトのプロパティ...)

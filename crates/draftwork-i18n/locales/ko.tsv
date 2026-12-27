@@ -1664,3 +1664,25 @@ str	Text placement when moved	이동한 문자 배치
 str	Beside the dimension line	치수선 옆에
 str	Over dimension line, with leader	치수선 위, 지시선 있음
 str	Over dimension line, without leader	치수선 위, 지시선 없음
+str	Choose the field in the window, or select an object for it	창에서 필드를 선택하거나 필드에 사용할 객체를 선택하십시오
+str	Not a field.	필드가 아닙니다.
+str	Field	필드
+str	Field names:	필드 이름:
+str	Date format:	날짜 형식:
+str	Examples:	예:
+str	Filename only	파일 이름만
+str	Path only	경로만
+str	Path and filename	경로 및 파일 이름
+str	Display file extension	파일 확장자 표시
+str	(none)	(없음)
+str	Property:	특성:
+str	Format:	형식:
+str	Preview:	미리보기:
+str	Field expression:	필드 표현식:
+str	OK	확인
+str	Uppercase	대문자
+str	Lowercase	소문자
+str	First capital	첫 글자 대문자
+str	Title case	단어 첫 글자 대문자
+str	FIELD: a text with a field (date, file name, property of an object...)	FIELD: 필드가 있는 문자 (날짜, 파일 이름, 객체 특성...)
+str	Creates a multiline text with a field (date, file name, property of an object...)	필드가 있는 여러 줄 문자를 만듭니다 (날짜, 파일 이름, 객체 특성...)

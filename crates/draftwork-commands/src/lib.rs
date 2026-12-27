@@ -72,6 +72,7 @@ pub fn default_registry() -> Registry {
         cmd!("POINT", ["PO"], "Creates point objects", PointCmd),
         cmd!("TEXT", ["DT", "DTEXT"], "Creates single-line text", TextCmd::default()),
         cmd!("MTEXT", ["T", "MT"], "Creates multiline text", MTextCmd::default()),
+        cmd!("FIELD", [], "Creates a multiline text with a field (date, file name, property of an object...)", FieldCmd::default()),
         cmd!("XLINE", ["XL"], "Creates an infinite construction line", XLineCmd::default()),
         cmd!("RAY", [], "Creates a ray", XLineCmd::ray()),
         cmd!("DIMLINEAR", ["DLI", "DIMLIN"], "Horizontal or vertical linear dimension", DimLinearCmd::default()),

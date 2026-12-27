@@ -1664,3 +1664,25 @@ str	Text placement when moved	移动文字时的位置
 str	Beside the dimension line	尺寸线旁边
 str	Over dimension line, with leader	尺寸线上方，带引线
 str	Over dimension line, without leader	尺寸线上方，不带引线
+str	Choose the field in the window, or select an object for it	在窗口中选择字段，或为其选择对象
+str	Not a field.	不是字段。
+str	Field	字段
+str	Field names:	字段名称：
+str	Date format:	日期格式：
+str	Examples:	示例：
+str	Filename only	仅文件名
+str	Path only	仅路径
+str	Path and filename	路径和文件名
+str	Display file extension	显示文件扩展名
+str	(none)	（无）
+str	Property:	特性：
+str	Format:	格式：
+str	Preview:	预览：
+str	Field expression:	字段表达式：
+str	OK	确定
+str	Uppercase	大写
+str	Lowercase	小写
+str	First capital	首字母大写
+str	Title case	标题大小写
+str	FIELD: a text with a field (date, file name, property of an object...)	FIELD：带字段的文字（日期、文件名、对象特性...）
+str	Creates a multiline text with a field (date, file name, property of an object...)	创建带字段的多行文字（日期、文件名、对象特性...）

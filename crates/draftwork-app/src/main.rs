@@ -40,6 +40,7 @@ mod tabs;
 mod pointstyle;
 mod textedit;
 mod unitsdlg;
+mod fielddlg;
 mod theme;
 mod view;
 

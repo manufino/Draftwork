@@ -998,6 +998,85 @@ impl Command for MTextCmd {
     }
 }
 
+// ------------------------------------------------------------------ FIELD
+
+/// FIELD: the field is chosen in the Field window (its code comes back as text, as a
+/// script may type it), then placed as a multiline text.
+#[derive(Default)]
+pub struct FieldCmd {
+    code: Option<String>,
+    height: Option<f64>,
+    asking_height: bool,
+}
+
+impl FieldCmd {
+    fn place_prompt() -> Step {
+        Step::Prompt(Prompt::point("Specify start point").keywords(&[("Height", "H")]))
+    }
+
+    fn choose_prompt() -> Step {
+        Step::Prompt(Prompt::entity("Choose the field in the window, or select an object for it").accept_text())
+    }
+}
+
+impl Command for FieldCmd {
+    fn start(&mut self, ctx: &mut Ctx) -> Step {
+        ctx.requests.push(crate::engine::Request::FieldDialog(None));
+        Self::choose_prompt()
+    }
+
+    fn input(&mut self, ctx: &mut Ctx, input: Input) -> Step {
+        match (self.code.is_some(), input) {
+            // An object for a field of its properties: the window again.
+            (false, Input::Entity(id, _)) => {
+                ctx.requests.push(crate::engine::Request::FieldDialog(Some(id)));
+                Self::choose_prompt()
+            }
+            (false, Input::Text(code)) => {
+                let code = code.trim().to_string();
+                if !code.contains("%<") {
+                    ctx.print("Not a field.");
+                    return Step::Done;
+                }
+                self.code = Some(code);
+                ctx.print(draftwork_i18n::tf!(
+                    "Current text style: \"{}\"  Text height: {}",
+                    ctx.doc.header.current_text_style,
+                    fmt(ctx.doc.header.text_size)
+                ));
+                Self::place_prompt()
+            }
+            (true, Input::Keyword(_)) => {
+                self.asking_height = true;
+                Step::Prompt(Prompt::value("Specify height").with_default(fmt(ctx.doc.header.text_size)))
+            }
+            (true, input) if self.asking_height => {
+                if let Input::Value(h) = input.clone() {
+                    if h > 0.0 {
+                        self.height = Some(h);
+                        ctx.doc.header.text_size = h;
+                    }
+                }
+                self.asking_height = false;
+                Self::place_prompt()
+            }
+            (true, Input::Point(p)) => {
+                let code = self.code.take().unwrap_or_default();
+                let fields = draftwork_core::fields::FieldContext::new(ctx.doc.file_path.as_deref());
+                // What AutoCAD shows for a field it cannot work out.
+                let value = draftwork_core::fields::evaluate(ctx.doc, &code, &fields, true).unwrap_or_else(|| "####".into());
+                let mut m = MText::new(p, self.height.unwrap_or(ctx.doc.header.text_size), &value);
+                m.style = ctx.doc.header.current_text_style.clone();
+                m.field = Some(code);
+                ctx.doc.add(ctx.doc.new_entity(m));
+                Step::Done
+            }
+            (true, Input::Enter) => Self::place_prompt(),
+            _ => Step::Done,
+        }
+    }
+}
+
 // ------------------------------------------------------------------ XLINE / RAY
 
 #[derive(Default)]

@@ -460,6 +460,7 @@ fn tab_groups(tab: usize) -> Vec<Group> {
                     b("mtext", "Multiline\nText", "MTEXT", "MTEXT (T)"),
                     b("text", "Single\nLine", "TEXT", "TEXT (DT)"),
                     b("textedit", "Edit\nText", "TEXTEDIT", "TEXTEDIT (ED): edits a text in place"),
+                    b("field", "Field", "FIELD", "FIELD: a text with a field (date, file name, property of an object...)"),
                     b("find", "Find", "FIND", "FIND: finds and replaces text"),
                     b("scaletext", "Scale\nText", "SCALETEXT", "SCALETEXT: new height for the selected texts"),
                 ],

@@ -270,8 +270,8 @@ and automation.
    nested inserts, following the inserts as AutoCAD does, in DXF and DWG 2000 to 2018.
    Missing: associations in layouts, crossings of objects inside blocks, objects of a
    block edited in place, and points that are not where their
-   dimension is (reported when the file is opened, lost when saving); the FIELD
-   command, fields in DWG files, the fields Draftwork cannot
+   dimension is (reported when the file is opened, lost when saving); fields in DWG
+   files, the fields Draftwork cannot
    work out (creation date, drawing properties, formulas: they keep their value).
    Oblique texts drawn slanted on screen and in PDF; multiline texts take the width
    and obliquing of their style, as AutoCAD; their texts in other fonts exploded with
@@ -286,7 +286,10 @@ and automation.
    out again when the drawing is opened, saved and regenerated, and written as
    AutoCAD writes them (it works them out again); a text written anew loses them.
    The same for attribute definitions and attributes (an attribute inserted with the
-   default value keeps its fields, one given a value has none).
+   default value keeps its fields, one given a value has none). FIELD: the Field
+   window (date and save date with their formats, file name, login, layout, area,
+   length, radius, diameter, circumference, arc length and layer of an object picked,
+   with the preview and the field expression) and a multiline text placed with it.
    A text moved by hand (DIMTMOVE: the dimension line with it, a leader, the text
    alone) as AutoCAD draws it. Horizontal text of the styles (DIMTIH, DIMTOH: horizontal, aligned, ISO) as AutoCAD
    places it, with the horizontal line of radii, diameters and texts outside.

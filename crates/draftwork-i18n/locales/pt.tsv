@@ -1664,3 +1664,25 @@ str	Text placement when moved	Posição do texto deslocado
 str	Beside the dimension line	Ao lado da linha de cota
 str	Over dimension line, with leader	Sobre a linha de cota, com chamada
 str	Over dimension line, without leader	Sobre a linha de cota, sem chamada
+str	Choose the field in the window, or select an object for it	Escolha o campo na janela ou selecione um objeto para ele
+str	Not a field.	Não é um campo.
+str	Field	Campo
+str	Field names:	Nomes de campo:
+str	Date format:	Formato de data:
+str	Examples:	Exemplos:
+str	Filename only	Somente nome do arquivo
+str	Path only	Somente caminho
+str	Path and filename	Caminho e nome do arquivo
+str	Display file extension	Exibir extensão do arquivo
+str	(none)	(nenhum)
+str	Property:	Propriedade:
+str	Format:	Formato:
+str	Preview:	Visualização:
+str	Field expression:	Expressão de campo:
+str	OK	OK
+str	Uppercase	Maiúsculas
+str	Lowercase	Minúsculas
+str	First capital	Primeira letra maiúscula
+str	Title case	Iniciais maiúsculas
+str	FIELD: a text with a field (date, file name, property of an object...)	FIELD: um texto com um campo (data, nome do arquivo, propriedade de um objeto...)
+str	Creates a multiline text with a field (date, file name, property of an object...)	Cria um texto de várias linhas com um campo (data, nome do arquivo, propriedade de um objeto...)

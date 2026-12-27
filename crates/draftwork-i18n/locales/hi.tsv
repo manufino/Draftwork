@@ -1664,3 +1664,25 @@ str	Text placement when moved	खिसकाए गए पाठ का स्�
 str	Beside the dimension line	आयाम रेखा के पास
 str	Over dimension line, with leader	आयाम रेखा के ऊपर, लीडर के साथ
 str	Over dimension line, without leader	आयाम रेखा के ऊपर, लीडर के बिना
+str	Choose the field in the window, or select an object for it	विंडो में फ़ील्ड चुनें, या इसके लिए कोई ऑब्जेक्ट चुनें
+str	Not a field.	यह फ़ील्ड नहीं है।
+str	Field	फ़ील्ड
+str	Field names:	फ़ील्ड नाम:
+str	Date format:	दिनांक प्रारूप:
+str	Examples:	उदाहरण:
+str	Filename only	केवल फ़ाइल नाम
+str	Path only	केवल पथ
+str	Path and filename	पथ और फ़ाइल नाम
+str	Display file extension	फ़ाइल एक्सटेंशन दिखाएँ
+str	(none)	(कोई नहीं)
+str	Property:	गुण:
+str	Format:	प्रारूप:
+str	Preview:	पूर्वावलोकन:
+str	Field expression:	फ़ील्ड अभिव्यक्ति:
+str	OK	ठीक है
+str	Uppercase	बड़े अक्षर
+str	Lowercase	छोटे अक्षर
+str	First capital	पहला अक्षर बड़ा
+str	Title case	हर शब्द का पहला अक्षर बड़ा
+str	FIELD: a text with a field (date, file name, property of an object...)	FIELD: फ़ील्ड वाला टेक्स्ट (दिनांक, फ़ाइल नाम, ऑब्जेक्ट का गुण...)
+str	Creates a multiline text with a field (date, file name, property of an object...)	फ़ील्ड वाला बहु-पंक्ति टेक्स्ट बनाता है (दिनांक, फ़ाइल नाम, ऑब्जेक्ट का गुण...)

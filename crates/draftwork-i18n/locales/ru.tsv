@@ -1664,3 +1664,25 @@ str	Text placement when moved	Размещение перемещённого т
 str	Beside the dimension line	Рядом с размерной линией
 str	Over dimension line, with leader	Над размерной линией, с выноской
 str	Over dimension line, without leader	Над размерной линией, без выноски
+str	Choose the field in the window, or select an object for it	Выберите поле в окне или укажите для него объект
+str	Not a field.	Это не поле.
+str	Field	Поле
+str	Field names:	Имена полей:
+str	Date format:	Формат даты:
+str	Examples:	Примеры:
+str	Filename only	Только имя файла
+str	Path only	Только путь
+str	Path and filename	Путь и имя файла
+str	Display file extension	Показывать расширение файла
+str	(none)	(нет)
+str	Property:	Свойство:
+str	Format:	Формат:
+str	Preview:	Образец:
+str	Field expression:	Выражение поля:
+str	OK	ОК
+str	Uppercase	Прописные
+str	Lowercase	Строчные
+str	First capital	Первая прописная
+str	Title case	Каждое слово с прописной
+str	FIELD: a text with a field (date, file name, property of an object...)	FIELD: текст с полем (дата, имя файла, свойство объекта...)
+str	Creates a multiline text with a field (date, file name, property of an object...)	Создаёт многострочный текст с полем (дата, имя файла, свойство объекта...)
